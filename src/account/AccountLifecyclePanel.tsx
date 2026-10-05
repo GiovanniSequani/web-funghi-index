@@ -107,6 +107,7 @@ export function AccountLifecyclePanel(props: {
   onRefuse: () => Promise<void>;
   onRefresh: () => Promise<void>;
   onSignOut: () => Promise<void>;
+  showRights?: boolean;
 }) {
   const [termsAccepted, setTermsAccepted] = React.useState(false);
   const [privacyAcknowledged, setPrivacyAcknowledged] = React.useState(false);
@@ -231,7 +232,7 @@ export function AccountLifecyclePanel(props: {
         </p>
       )}
 
-      {props.access && <AccountRightsPanel accountState={props.access.account_state} compact />}
+      {props.access && props.showRights !== false && <AccountRightsPanel accountState={props.access.account_state} compact />}
 
       <footer>
         <button type="button" disabled={props.loading || props.busy} onClick={() => void run(props.onRefresh)}>

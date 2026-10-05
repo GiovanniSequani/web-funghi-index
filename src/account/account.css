@@ -1698,3 +1698,16 @@
 .account-benefits li strong {
   font-size: 12px;
 }
+.account-profile-card.account-profile-compact { grid-template-columns: 40px minmax(0, 1fr); gap: 10px; }
+.account-profile-compact .account-profile-avatar { width: 40px; height: 40px; display: grid; place-items: center; }
+.account-profile-compact .account-profile-identity h2 { font-size: 17px; }
+.account-profile-card.account-profile-compact button { grid-column: 2; justify-self: start; min-height: 34px; }
+.account-settings { display: grid; gap: 20px; padding-bottom: 16px; }
+.account-settings h2 { margin: 0 0 12px; font-size: 15px; }
+.account-settings .account-usage { margin: 0; padding: 16px 0 0; }
+.account-password-settings { padding-bottom: 18px; border-bottom: 1px solid #34483a; }
+.account-password-settings button, .account-settings-signout { display: inline-flex; align-items: center; justify-content: center; gap: 7px; min-height: 38px; padding: 8px 14px; border: 1px solid #405645; border-radius: 5px; color: #d9e5d1; background: transparent; font: inherit; font-size: 13px; cursor: pointer; }
+.account-password-settings button:disabled, .account-settings-signout:disabled { opacity: .5; cursor: default; }
+.account-settings-signout { justify-self: start; }
+.account-settings-links { display: flex; flex-wrap: wrap; gap: 12px 18px; font-size: 12px; }
+.account-settings-links a { color: #a9c7a0; }

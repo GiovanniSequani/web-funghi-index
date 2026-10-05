@@ -3,15 +3,51 @@ import { gzipSync } from 'node:zlib';
 
 const visualDir = 'node_modules/.cache/visual-checks';
 
+for (const width of [1280, 390]) {
+  test(`impostazioni separate dall'archivio ${width}`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 844 });
+    await mockPublicData(page);
+    await mockAuthenticatedAccount(page);
+    await mockGpxDownloads(page);
+    await page.route('**/auth/v1/recover**', route => route.fulfill({ contentType: 'application/json', body: '{}' }));
+    await page.goto('/mappa/?account=1');
+    await page.getByRole('button', { name: 'Chiudi avviso accesso' }).click();
+    const canvas = page.locator('.maplibregl-canvas');
+    await canvas.evaluate(el => el.setAttribute('data-instance-settings', 'original'));
+    const drawer = page.getByRole('dialog', { name: 'Account e archivio GPX' });
+    await drawer.getByLabel('Email').fill('mario@example.test');
+    await drawer.getByLabel('Password', { exact: true }).fill('password');
+    await drawer.getByRole('button', { name: 'Accedi', exact: true }).click();
+    await expect(drawer.getByText('Bosco del Cansiglio')).toBeVisible();
+    await expect(drawer.locator('.account-rights-panel')).toHaveCount(0);
+    await drawer.getByRole('button', { name: 'Impostazioni', exact: true }).click();
+    await expect(drawer.locator('.gpx-track-list')).toHaveCount(0);
+    await expect(drawer.getByRole('heading', { name: 'Utilizzo account' })).toBeVisible();
+    await expect(drawer.getByRole('button', { name: 'Richiedi export' })).toBeVisible();
+    await drawer.getByRole('button', { name: 'Cambia password' }).click();
+    await expect(drawer.getByRole('status')).toContainText('Controlla la tua email');
+    await expect(drawer.locator('.account-settings-links a')).toHaveCount(3);
+    expect(await drawer.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+    await page.screenshot({ path: `${visualDir}/settings-${width}.png`, fullPage: true });
+    await drawer.getByRole('button', { name: 'Indietro', exact: true }).click();
+    await expect(drawer.getByText('Bosco del Cansiglio')).toBeVisible();
+    await expect(page.locator('[data-instance-settings="original"]')).toBeVisible();
+    await drawer.getByRole('button', { name: width === 390 ? 'Indietro dalla schermata account' : 'Chiudi account e archivio' }).click();
+    await expect(drawer).toHaveCount(0);
+  });
+}
+
 async function mockPublicData(page: Page, lifecycleEnabled = false) {
+  const archiveDate = (daysAgo: number) => new Date(Date.now() - daysAgo * 86_400_000).toISOString().slice(0, 10);
   await page.route('**/storage/v1/object/public/tiles/tile_sets.json**', (route) =>
     route.fulfill({
       contentType: 'application/json',
       body: JSON.stringify({
         tileSets: [
-          { date: '2026-08-06', version: '2' },
-          { date: '2026-08-06', version: '1' },
-          { date: '2026-08-05', version: '1' },
+          { date: archiveDate(0), version: '1' },
+          { date: archiveDate(8), version: '2' },
+          { date: archiveDate(8), version: '1' },
+          { date: archiveDate(9), version: '1' },
         ],
       }),
     }),
@@ -21,8 +57,8 @@ async function mockPublicData(page: Page, lifecycleEnabled = false) {
       contentType: 'application/json',
       body: JSON.stringify({
         lifecycle_enabled: lifecycleEnabled,
-        current_terms_version: lifecycleEnabled ? '0.2' : null,
-        current_privacy_version: lifecycleEnabled ? '0.3' : null,
+        current_terms_version: lifecycleEnabled ? '1.0' : null,
+        current_privacy_version: lifecycleEnabled ? '1.0' : null,
         reaccept_days: 365,
       }),
     }),
@@ -173,10 +209,51 @@ async function assertCameraControlsBelowProfile(page: Page) {
   await expect(page.locator('.maplibregl-ctrl-top-right button')).toHaveCount(0);
 }
 
+for (const state of ['restricted', 'deletion_pending'] as const) {
+  test(`impostazioni senza archivio privato ${state}`, async ({ page }) => {
+    await mockPublicData(page, true);
+    await mockAuthenticatedAccount(page);
+    const access = { account_state: state, restriction_reason: state === 'restricted' ? 'security' : null,
+      terms_version: '0.2', privacy_version: '0.3', current_terms_version: '0.2', current_privacy_version: '0.3',
+      legal_notice_first_seen_at: null, legal_notice_privacy_version: null, legal_reaccept_deadline_at: null,
+      last_meaningful_activity_at: null, inactivity_delete_after: null, full_access: false, needs_terms_action: false };
+    for (const rpc of ['get_my_account_access', 'record_my_meaningful_activity']) {
+      await page.route(`**/rest/v1/rpc/${rpc}`, route => route.fulfill({ contentType: 'application/json', body: JSON.stringify(access) }));
+    }
+    const privateRequests: string[] = [];
+    page.on('request', request => {
+      if (/user_gpx_tracks|user_gpx_mushroom_markers|object\/user-gpx/.test(request.url())) privateRequests.push(request.url());
+    });
+    await page.goto('/mappa/?account=1');
+    await page.getByRole('button', { name: 'Chiudi avviso accesso' }).click();
+    const drawer = page.getByRole('dialog', { name: 'Account e archivio GPX' });
+    await drawer.getByLabel('Email').fill('mario@example.test');
+    await drawer.getByLabel('Password', { exact: true }).fill('password');
+    await drawer.getByRole('button', { name: 'Accedi', exact: true }).click();
+    await expect(drawer.getByRole('heading', { name: 'mario_rossi' })).toBeVisible();
+    await page.getByRole('button', { name: 'Chiudi avviso accesso' }).click();
+    await drawer.getByRole('button', { name: 'Impostazioni', exact: true }).click();
+    await expect(drawer.locator('.account-rights-panel')).toBeVisible();
+    if (state === 'deletion_pending') {
+      await expect(drawer.getByRole('button', { name: 'Richiedi export' })).toHaveCount(0);
+      await expect(drawer.getByRole('button', { name: 'Cambia password' })).toBeDisabled();
+    } else {
+      await expect(drawer.getByRole('button', { name: 'Richiedi export' })).toBeVisible();
+    }
+    await page.setViewportSize({ width: 390, height: 844 });
+    expect(await drawer.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+    if (await page.getByRole('button', { name: 'Chiudi avviso accesso' }).isVisible()) await page.getByRole('button', { name: 'Chiudi avviso accesso' }).click();
+    await drawer.getByRole('button', { name: 'Indietro', exact: true }).click();
+    await expect(drawer.locator('.lifecycle-panel')).toBeVisible();
+    expect(privateRequests).toEqual([]);
+  });
+}
+
 test('desktop anonimo: profilo sopra MapLibre, pannello indice semplificato e mappa stabile', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 850 });
   await mockPublicData(page);
   await page.goto('/mappa/');
+  await page.getByRole('button', { name: 'Chiudi avviso accesso' }).click();
   const canvas = page.locator('.maplibregl-canvas');
   await expect(canvas).toBeVisible();
   await canvas.evaluate((element) => element.setAttribute('data-map-instance', 'account-original'));
@@ -196,8 +273,8 @@ test('desktop anonimo: profilo sopra MapLibre, pannello indice semplificato e ma
   expect(bounds?.width).toBeGreaterThanOrEqual(449);
   expect(bounds?.width).toBeLessThanOrEqual(500);
   await expect(drawer.getByText('Archivio personale')).toBeVisible();
-  await expect(drawer.getByText('Download immediato')).toBeVisible();
-  await expect(drawer.getByText('Controllo dei dati')).toBeVisible();
+  await expect(drawer.getByText('Indice aggiornato', { exact: true })).toBeVisible();
+  await expect(drawer.getByText('Analisi del punto', { exact: true })).toBeVisible();
 
   await drawer.getByRole('tab', { name: 'Registrati' }).click();
   await expect(drawer.getByText('Versione 2026-08-06', { exact: false })).toHaveCount(2);
@@ -217,6 +294,7 @@ test('desktop autenticato: username, limiti e tracce hanno una gerarchia chiara'
   await mockAuthenticatedAccount(page);
   await mockGpxDownloads(page);
   await page.goto('/mappa/');
+  await page.getByRole('button', { name: 'Chiudi avviso accesso' }).click();
   const canvas = page.locator('.maplibregl-canvas');
   await canvas.evaluate((element) => element.setAttribute('data-map-instance', 'profile-original'));
 
@@ -228,14 +306,14 @@ test('desktop autenticato: username, limiti e tracce hanno una gerarchia chiara'
 
   await expect(drawer.getByRole('heading', { name: 'mario_rossi' })).toBeVisible();
   await expect(drawer.getByText('mario@example.test')).toBeVisible();
+  await drawer.getByRole('button', { name: 'Impostazioni', exact: true }).click();
   await expect(drawer.getByRole('heading', { name: 'I tuoi dati' })).toBeVisible();
   await drawer.getByRole('button', { name: 'Richiedi export' }).click();
   await expect(drawer.getByText('In coda')).toBeVisible();
-  await drawer.getByRole('button', { name: 'Utilizzo account' }).click();
   await expect(drawer.getByText('Tracce pronte', { exact: true })).toBeVisible();
-  await expect(drawer.getByText('Limite tracce', { exact: true })).toBeVisible();
   await expect(drawer.getByText('Massimo per file', { exact: true })).toBeVisible();
   await expect(drawer.getByText('GPX non compresso', { exact: true })).toBeVisible();
+  await drawer.getByRole('button', { name: 'Indietro', exact: true }).click();
   await expect(drawer.getByText('Bosco del Cansiglio')).toBeVisible();
   await expect(drawer.getByText('Anello del Monte')).toBeVisible();
   await drawer.getByRole('button', { name: 'Importa GPX' }).click();
@@ -309,6 +387,7 @@ test('mobile: toolbar compatta e drawer a schermo intero', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await mockPublicData(page);
   await page.goto('/mappa/');
+  await page.getByRole('button', { name: 'Chiudi avviso accesso' }).click();
   const canvas = page.locator('.maplibregl-canvas');
   await canvas.evaluate((element) => element.setAttribute('data-map-instance', 'mobile-toolbar-original'));
   await expect(page.locator('.account-launcher')).toBeHidden();
@@ -325,7 +404,7 @@ test('mobile: toolbar compatta e drawer a schermo intero', async ({ page }) => {
   expect(bounds?.width).toBeCloseTo(390, 2);
   expect(bounds?.height).toBeCloseTo(844, 2);
   await expect(drawer.getByRole('button', { name: 'Indietro dalla schermata account' })).toBeVisible();
-  await expect(drawer.getByText('Porta le tue uscite nel cloud')).toBeVisible();
+  await expect(drawer.getByText('Accesso completo a FunghiTracker')).toBeVisible();
   const password = drawer.getByLabel('Password', { exact: true });
   await password.fill('password');
   await drawer.getByRole('button', { name: 'Mostra password' }).click();
@@ -369,6 +448,7 @@ test('lifecycle ristretto: documenti e riattivazione senza accesso GPX, desktop 
   });
 
   await page.goto('/mappa/');
+  await page.getByRole('button', { name: 'Chiudi avviso accesso' }).click();
   const canvas = page.locator('.maplibregl-canvas');
   await canvas.evaluate((element) => element.setAttribute('data-map-instance', 'restricted-original'));
   await page.getByRole('button', { name: 'Accedi o registrati' }).click();
@@ -378,9 +458,10 @@ test('lifecycle ristretto: documenti e riattivazione senza accesso GPX, desktop 
   await drawer.locator('.account-primary').click();
 
   await expect(drawer.getByText(/nuova accettazione/)).toBeVisible();
+  await page.getByRole('button', { name: 'Chiudi avviso accesso' }).click();
   await expect(drawer.locator('.lifecycle-documents summary').nth(0)).toContainText('Termini');
   await expect(drawer.locator('.lifecycle-documents summary').nth(1)).toContainText('Privacy');
-  await expect(drawer.getByText(/restano disponibili anche con account sospeso/)).toBeVisible();
+  await drawer.getByRole('button', { name: 'Impostazioni', exact: true }).click();
   await expect(drawer.getByRole('button', { name: 'Richiedi export' })).toBeVisible();
   expect(privateArchiveRequests).toBe(0);
   await expect(page.locator('[data-map-instance="restricted-original"]')).toBeVisible();

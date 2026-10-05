@@ -5,7 +5,7 @@ import {
   Cloud,
   CloudDownload,
   FolderArchive,
-  HardDrive,
+  Settings,
   Eye,
   EyeOff,
   LogIn,
@@ -342,7 +342,7 @@ export function AccountArchiveDrawer(props: {
   const [renamingTrackId, setRenamingTrackId] = React.useState<string | null>(null);
   const [renameName, setRenameName] = React.useState('');
   const [renameError, setRenameError] = React.useState<string | null>(null);
-  const [usageOpen, setUsageOpen] = React.useState(false);
+  const [settingsOpen, setSettingsOpen] = React.useState(false);
   const [trackDetails, setTrackDetails] = React.useState<Record<string, GpxMapData | 'loading' | 'error'>>({});
   const fileInputRef = React.useRef<HTMLInputElement | null>(null);  const [partialDeletes, setPartialDeletes] = React.useState<Set<string>>(() => new Set());
   const loadSequence = React.useRef(0);
@@ -351,11 +351,16 @@ export function AccountArchiveDrawer(props: {
   React.useEffect(() => {
     closeButtonRef.current?.focus();
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') props.onClose();
+      if (event.key === 'Escape') {
+        if (settingsOpen) setSettingsOpen(false);
+        else props.onClose();
+      }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [props.onClose]);
+  }, [props.onClose, settingsOpen]);
+
+  React.useEffect(() => { if (!sessionState.session) setSettingsOpen(false); }, [sessionState.session]);
 
   React.useEffect(() => {
     let active = true;
@@ -653,7 +658,7 @@ export function AccountArchiveDrawer(props: {
         </button>
         <div>
           <p>{sessionState.session ? 'Area personale' : 'Account FunghiTracker'}</p>
-          <h1>{sessionState.session ? 'Il tuo archivio' : 'Accedi o registrati'}</h1>
+          <h1>{settingsOpen ? 'Impostazioni' : sessionState.session ? 'Il tuo archivio' : 'Accedi o registrati'}</h1>
         </div>
         <button className="account-close desktop-only" type="button" onClick={props.onClose} aria-label="Chiudi account e archivio">
           <X size={19} aria-hidden="true" />
@@ -663,6 +668,48 @@ export function AccountArchiveDrawer(props: {
       <div className="account-drawer-content">
         {sessionState.loading && <div className="account-state"><span className="details-spinner" /> Ripristino sessione…</div>}
         {sessionState.error && <p className="account-message error" role="alert">{sessionState.error}</p>}
+
+        {sessionState.session && <section className="account-profile-card account-profile-compact">
+          <span className="account-profile-avatar" aria-hidden="true"><UserRound size={24} /></span>
+          <div className="account-profile-identity">
+            <h2>{archive?.profile.username ?? sessionState.username ?? 'Utente'}</h2>
+            <p>{sessionState.session.user.email}</p>
+          </div>
+          <button type="button" onClick={() => setSettingsOpen((open) => !open)} aria-expanded={settingsOpen}>
+            {settingsOpen ? <ArrowLeft size={16} /> : <Settings size={16} />}
+            {settingsOpen ? 'Indietro' : 'Impostazioni'}
+          </button>
+        </section>}
+
+        {sessionState.session && settingsOpen && <section className="account-settings" aria-label="Impostazioni personali">
+          {authError && <p className="account-message error" role="alert">{authError}</p>}
+          {authNotice && <p className="account-message success" role="status">{authNotice}</p>}
+          <section className="account-usage">
+            <h2>Utilizzo account</h2>
+            <div className="archive-summary">
+              <div><span>Stato</span><strong>{props.lifecycle.loading ? 'Verifica…' : props.lifecycle.access?.account_state === 'deletion_pending' ? 'In eliminazione' : props.lifecycle.fullAccess ? 'Attivo' : 'Limitato'}</strong></div>
+              {props.lifecycle.fullAccess && <>
+                <div><span>Tracce pronte</span><strong>{archive?.tracks.length ?? '—'} / {archive?.config.max_tracks_per_user ?? publicConfig?.max_tracks_per_user ?? '—'}</strong></div>
+                <div><span>Massimo per file</span><strong>{archive?.config ? formatBytes(archive.config.max_compressed_bytes) : '—'}</strong></div>
+                <div><span>GPX non compresso</span><strong>{archive?.config ? formatBytes(archive.config.max_uncompressed_bytes) : '—'}</strong></div>
+              </>}
+            </div>
+          </section>
+          <section className="account-password-settings">
+            <h2>Password</h2>
+            <button type="button" disabled={authBusy || props.lifecycle.loading || props.lifecycle.access?.account_state === 'deletion_pending' || !sessionState.session.user.email} onClick={() => void runAuth(async () => {
+              await requestPasswordReset(sessionState.session!.user.email!);
+              setAuthNotice('Controlla la tua email per scegliere una nuova password.');
+            })}>Cambia password</button>
+          </section>
+          {!props.lifecycle.loading && (props.lifecycle.access || props.lifecycle.fullAccess) && <AccountRightsPanel accountState={props.lifecycle.access?.account_state ?? 'active'} />}
+          <nav className="account-settings-links" aria-label="Documenti account">
+            <a href="/termini/" target="_blank" rel="noreferrer">Termini</a>
+            <a href="/privacy/" target="_blank" rel="noreferrer">Privacy</a>
+            <a href="/account-e-dati/" target="_blank" rel="noreferrer">Account e dati</a>
+          </nav>
+          <button className="account-settings-signout" type="button" disabled={authBusy} onClick={() => void handleSignOut()}><LogOut size={16} /> Esci</button>
+        </section>}
 
         {!sessionState.loading && !sessionState.session && (
           <>
@@ -717,7 +764,7 @@ export function AccountArchiveDrawer(props: {
           <div className="account-state"><span className="details-spinner" /> Verifica stato account…</div>
         )}
 
-        {sessionState.session && !props.lifecycle.loading && !props.lifecycle.fullAccess && (
+        {sessionState.session && !settingsOpen && !props.lifecycle.loading && !props.lifecycle.fullAccess && (
           <AccountLifecyclePanel
             config={props.lifecycle.config}
             access={props.lifecycle.access}
@@ -729,57 +776,13 @@ export function AccountArchiveDrawer(props: {
             onRefuse={() => runLifecycleAction(refuseCurrentContributorTerms)}
             onRefresh={async () => { await props.lifecycle.refresh('account_action'); }}
             onSignOut={handleSignOut}
+            showRights={false}
           />
         )}
 
-        {sessionState.session && !props.lifecycle.loading && props.lifecycle.fullAccess && (
+        {sessionState.session && !settingsOpen && !props.lifecycle.loading && props.lifecycle.fullAccess && (
           <>
             {authError && <p className="account-message error" role="alert">{authError}</p>}
-            <section className="account-profile-card">
-              <span className="account-profile-avatar" aria-hidden="true"><UserRound size={28} /></span>
-              <div className="account-profile-identity">
-                <span>Account FunghiTracker</span>
-                <h2>{archive?.profile.username ?? sessionState.username ?? 'Utente'}</h2>
-                <p>{sessionState.session.user.email}</p>
-              </div>
-              <span className="account-active-badge">Attivo</span>
-              <button type="button" onClick={() => setUsageOpen((open) => !open)} aria-expanded={usageOpen}>
-                <HardDrive size={16} aria-hidden="true" /> Utilizzo account
-              </button>
-              <button type="button" onClick={() => void handleSignOut()} disabled={authBusy}>
-                <LogOut size={16} aria-hidden="true" /> Esci
-              </button>
-            </section>
-
-
-            {usageOpen && <section className="account-usage">
-              <div className="account-section-heading">
-                <div>
-                  <p>Utilizzo account</p>
-                  <h2>Archivio GPX</h2>
-                </div>
-                <HardDrive size={21} aria-hidden="true" />
-              </div>
-              <div className="archive-summary">
-                <div>
-                  <span>Tracce pronte</span>
-                  <strong>{archive?.tracks.length ?? '—'}</strong>
-                </div>
-                <div>
-                  <span>Limite tracce</span>
-                  <strong>{archive?.config.max_tracks_per_user ?? publicConfig?.max_tracks_per_user ?? '—'}</strong>
-                </div>
-                <div>
-                  <span>Massimo per file</span>
-                  <strong>{archive?.config ? formatBytes(archive.config.max_compressed_bytes) : '—'}</strong>
-                </div>
-                <div>
-                  <span>GPX non compresso</span>
-                  <strong>{archive?.config ? formatBytes(archive.config.max_uncompressed_bytes) : '—'}</strong>
-                </div>
-              </div>
-              <p className="account-usage-note">I limiti sono quelli attualmente configurati per il tuo account. La lista mostra esclusivamente le tracce pronte.</p>
-            </section>}
 
             <div className="archive-toolbar">
               <div><h2>Archivio</h2><p>Percorsi salvati in cloud</p></div>
@@ -835,7 +838,6 @@ export function AccountArchiveDrawer(props: {
                 ))}
               </ul>
             )}
-            <AccountRightsPanel accountState="active" />
           </>
         )}
       </div>
