@@ -20,6 +20,7 @@ import { filterTileSetsForIndexAccess } from './indexAccess';
 import { DEFAULT_TILE_SET, getAvailableTileSets, tileUrl } from './supabaseTiles';
 import { BASE_MAP_MAX_ZOOM, PLACE_LABEL_LAYER_ID, SATELLITE_STYLE } from './mapStyle';
 import { installTouchLongPress } from './mapLongPress';
+import { useMapSelectionMarker } from './useMapSelectionMarker';
 import { PointDetailsDrawer } from './pointDetails/PointDetailsDrawer';
 import type { MapPoint } from './pointDetails/types';
 import type { ActiveLayer, LocationStatus, Species, TileSet } from './types';
@@ -149,6 +150,7 @@ function App() {
   const [selectedMapPoint, setSelectedMapPoint] = React.useState<MapPoint | null>(null);
   const [detailsPoint, setDetailsPoint] = React.useState<MapPoint | null>(null);
   const [analysisPoint, setAnalysisPoint] = React.useState<MapPoint | null>(null);
+  useMapSelectionMarker(mapReady ? mapRef.current : null, selectedMapPoint);
   const [accountArchiveOpen, setAccountArchiveOpen] = React.useState(
     () => new URLSearchParams(window.location.search).get('account') === '1',
   );
@@ -958,13 +960,13 @@ function App() {
 
       </section>
       {detailsPoint && (
-        <PointDetailsDrawer point={detailsPoint} onClose={() => setDetailsPoint(null)} />
+        <PointDetailsDrawer point={detailsPoint} onClose={() => { setDetailsPoint(null); setSelectedMapPoint(null); }} />
       )}
       {analysisPoint && fullIndexAccess && (
         <IndexAnalysisDrawer
           point={analysisPoint}
           initialSpecies={activeLayer === 'finferli' ? 'finferli' : 'porcini'}
-          onClose={() => setAnalysisPoint(null)}
+          onClose={() => { setAnalysisPoint(null); setSelectedMapPoint(null); }}
         />
       )}
       {accessNoticeOpen && indexAccessReady && !fullIndexAccess && (
