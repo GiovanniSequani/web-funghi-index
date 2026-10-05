@@ -656,7 +656,8 @@ export function AccountArchiveDrawer(props: {
       aria-modal="false"
     >
       <header className="account-drawer-header">
-        <button ref={closeButtonRef} className="account-back mobile-only" type="button" onClick={props.onClose} aria-label="Indietro dalla schermata account">
+        {settingsOpen && <button className="account-back account-settings-back desktop-only" type="button" onClick={() => setSettingsOpen(false)} aria-label="Torna all’archivio"><ArrowLeft size={19} aria-hidden="true" /></button>}
+        <button ref={closeButtonRef} className="account-back mobile-only" type="button" onClick={settingsOpen ? () => setSettingsOpen(false) : props.onClose} aria-label={settingsOpen ? 'Torna all’archivio' : 'Indietro dalla schermata account'}>
           <ArrowLeft size={19} aria-hidden="true" />
         </button>
         <div>
@@ -678,15 +679,14 @@ export function AccountArchiveDrawer(props: {
             <h2>{archive?.profile.username ?? sessionState.username ?? 'Utente'}</h2>
             <p>{sessionState.session.user.email}</p>
           </div>
-          <button type="button" onClick={() => setSettingsOpen((open) => !open)} aria-expanded={settingsOpen}>
-            {settingsOpen ? <ArrowLeft size={16} /> : <Settings size={16} />}
-            {settingsOpen ? 'Indietro' : 'Impostazioni'}
-          </button>
+          {!settingsOpen && <button type="button" onClick={() => setSettingsOpen(true)} aria-expanded={false}><Settings size={16} /> Impostazioni</button>}
         </section>}
 
         {sessionState.session && settingsOpen && <section className="account-settings" aria-label="Impostazioni personali">
           {authError && <p className="account-message error" role="alert">{authError}</p>}
           {authNotice && <p className="account-message success" role="status">{authNotice}</p>}
+          <h2 className="account-settings-heading">Account</h2>
+          <div className="account-settings-group">
           <details className="account-settings-option account-usage">
             <summary><span className="account-settings-button"><HardDrive size={17} aria-hidden="true" /> Utilizzo account</span><span className="account-settings-description">Stato dell’account, numero di percorsi e limiti dei file.</span></summary>
             <div className="archive-summary">
@@ -706,12 +706,14 @@ export function AccountArchiveDrawer(props: {
             <p id="settings-password-description" className="account-settings-description">Ricevi via email il link per scegliere una nuova password.</p>
           </section>
           {!props.lifecycle.loading && (props.lifecycle.access || props.lifecycle.fullAccess) && <AccountRightsPanel accountState={props.lifecycle.access?.account_state ?? 'active'} settings />}
+          </div>
+          <h2 className="account-settings-heading">Documenti</h2>
           <nav className="account-settings-links" aria-label="Documenti account">
             <div><a className="account-settings-button" href="/termini/" target="_blank" rel="noreferrer"><FileText size={17} aria-hidden="true" /> Termini</a><p className="account-settings-description">Condizioni di utilizzo di FunghiTracker.</p></div>
             <div><a className="account-settings-button" href="/privacy/" target="_blank" rel="noreferrer"><FileText size={17} aria-hidden="true" /> Privacy</a><p className="account-settings-description">Come vengono trattati i tuoi dati personali.</p></div>
             <div><a className="account-settings-button" href="/account-e-dati/" target="_blank" rel="noreferrer"><FileText size={17} aria-hidden="true" /> Account e dati</a><p className="account-settings-description">Informazioni su accesso, conservazione e diritti.</p></div>
           </nav>
-          <div><button className="account-settings-button" type="button" disabled={authBusy} onClick={() => void handleSignOut()}><LogOut size={17} aria-hidden="true" /> Esci</button><p className="account-settings-description">Chiudi la sessione su questo browser.</p></div>
+          <div className="account-settings-logout"><button className="account-settings-button" type="button" disabled={authBusy} onClick={() => void handleSignOut()}><LogOut size={17} aria-hidden="true" /> Esci</button><p className="account-settings-description">Chiudi la sessione su questo browser.</p></div>
         </section>}
 
         {!sessionState.loading && !sessionState.session && (

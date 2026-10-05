@@ -111,7 +111,7 @@ export function AccountRightsPanel(props: {
       </header>}
 
       {props.accountState === 'restricted' && (
-        <p className="account-rights-limited">Export ed eliminazione restano disponibili anche con account sospeso. Archivio GPX e altre funzioni riservate rimangono bloccati.</p>
+        <p className="account-rights-limited">{props.settings ? 'Archivio GPX non disponibile. Export e cancellazione restano accessibili.' : 'Export ed eliminazione restano disponibili anche con account sospeso. Archivio GPX e altre funzioni riservate rimangono bloccati.'}</p>
       )}
 
       {rights.available === false && (
@@ -170,7 +170,7 @@ export function AccountRightsPanel(props: {
           </button>
           {props.settings && <p className="account-settings-description">Controlla lo stato della preparazione e la scadenza del download.</p>}
         </div>
-        <p className="account-rights-note"><Clock3 size={14} aria-hidden="true" /> Il file è privato e temporaneo. Scaricalo prima della scadenza e prima di confermare la cancellazione.</p>
+        {!props.settings && <p className="account-rights-note"><Clock3 size={14} aria-hidden="true" /> Il file è privato e temporaneo. Scaricalo prima della scadenza e prima di confermare la cancellazione.</p>}
       </ExportContainer>
 
       <details className="account-delete-block">

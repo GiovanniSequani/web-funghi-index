@@ -1702,31 +1702,57 @@
 .account-profile-compact .account-profile-avatar { width: 40px; height: 40px; display: grid; place-items: center; }
 .account-profile-compact .account-profile-identity h2 { font-size: 17px; }
 .account-profile-card.account-profile-compact button { grid-column: 2; justify-self: start; min-height: 34px; }
-.account-settings { display: grid; gap: 18px; padding: 18px 0; }
-.account-settings .account-usage { margin: 0; padding: 0; }
-.account-settings .account-rights-panel { display: grid; gap: 18px; margin: 0; padding: 0; border: 0; border-radius: 0; background: transparent; }
+.account-settings { display: grid; gap: 0; padding: 4px 0 18px; }
+.account-settings .account-settings-heading { margin: 18px 0 8px; color: #b8cbb2; font-size: 12px; font-weight: 750; }
+.account-settings-group,
+.account-settings-links { overflow: hidden; border: 1px solid #354a39; border-radius: 7px; background: #142019; }
+.account-settings .account-rights-panel { display: contents; }
+.account-settings .account-rights-panel.is-deletion-pending { display: block; margin: 0; padding: 14px; border: 0; border-radius: 0; background: rgba(110, 48, 39, .12); }
+.account-settings .account-rights-panel.is-deletion-pending > header { margin-bottom: 9px; }
+.account-settings .account-rights-panel.is-deletion-pending > p { margin: 7px 0 0; }
+.account-settings .account-rights-limited { margin: 0; padding: 12px 14px; border-bottom: 1px solid #304335; background: rgba(138, 106, 42, .1); font-size: 11px; line-height: 1.45; }
+.account-settings .account-usage,
+.account-settings .account-password-settings,
 .account-settings .account-export-block,
-.account-settings .account-delete-block { display: block; margin: 0; padding: 0; border: 0; border-radius: 0; background: transparent; }
+.account-settings .account-delete-block,
+.account-settings .account-settings-links > div { display: block; margin: 0; padding: 12px 14px; border: 0; border-bottom: 1px solid #304335; border-radius: 0; background: transparent; }
+.account-settings .account-delete-block { border-bottom: 0; }
+.account-settings-group > :last-child,
+.account-settings-links > :last-child { border-bottom: 0; }
 .account-settings summary { display: block; list-style: none; cursor: pointer; }
 .account-settings summary::-webkit-details-marker { display: none; }
-.account-settings .account-settings-button,
-.account-settings .account-rights-buttons button,
-.account-settings .account-danger { box-sizing: border-box; display: flex; align-items: center; justify-content: flex-start; gap: 10px; width: 100%; min-height: 42px; margin: 0; padding: 10px 13px; border: 1px solid #405645; border-radius: 5px; background: #17241b; color: #e0e9db; text-decoration: none; font: inherit; font-size: 13px; font-weight: 650; line-height: 20px; cursor: pointer; }
-.account-settings .account-settings-button svg { flex-shrink: 0; color: #a3b99d; }
+.account-settings .account-settings-button { box-sizing: border-box; display: flex; align-items: center; gap: 10px; width: 100%; min-height: 22px; margin: 0; padding: 0; border: 0; border-radius: 0; background: transparent; color: #e0e9db; text-decoration: none; text-align: left; font: inherit; font-size: 13px; font-weight: 650; line-height: 20px; cursor: pointer; }
+.account-settings .account-settings-button svg { flex-shrink: 0; width: 17px; height: 17px; color: #a3b99d; }
 .account-settings .account-settings-button:hover,
-.account-settings summary:hover .account-settings-button { border-color: #789572; background: #1d2d22; }
+.account-settings summary:hover .account-settings-button { color: #b7e1af; }
 .account-settings .account-settings-button:focus-visible,
 .account-settings summary:focus-visible { outline: 2px solid #9ac78d; outline-offset: 3px; }
 .account-settings .account-settings-button:disabled { opacity: .5; cursor: default; }
-.account-settings summary .account-settings-button::after { content: '+'; margin-left: auto; font-size: 17px; color: #a3b99d; }
+.account-settings summary .account-settings-button::after { content: '+'; margin-left: auto; font-size: 17px; color: #9fb39a; }
 .account-settings details[open] > summary .account-settings-button::after { content: '−'; }
-.account-settings .account-settings-description { display: block; margin: 6px 0 0; padding: 0 2px; color: #94a792; font-size: 11px; font-weight: 400; line-height: 1.5; }
-.account-settings .archive-summary { margin-top: 12px; }
-.account-settings .account-settings-links { display: grid; gap: 18px; }
+.account-settings .account-settings-description { display: block; margin: 3px 0 0 27px; padding: 0; color: #94a792; font-size: 11px; font-weight: 400; line-height: 1.4; }
+.account-settings .archive-summary { gap: 10px 16px; margin-top: 13px; padding: 13px 0 0 27px; border-top: 1px solid #304335; }
+.account-settings .archive-summary > div { min-height: 0; padding: 0; border: 0; border-radius: 0; background: transparent; }
+.account-settings .archive-summary strong { font-size: 13px; }
 .account-settings .account-export-block > p,
 .account-settings .account-export-block > div { margin-top: 12px; }
-.account-settings .account-export-block > .account-rights-buttons { grid-template-columns: 1fr; gap: 8px; }
-.account-settings .account-delete-block > div { padding: 12px 0 0; }
+.account-settings .account-export-status { display: grid; gap: 0; margin-left: 27px; padding: 0; border: 0; border-top: 1px solid #304335; border-bottom: 1px solid #304335; border-radius: 0; background: transparent; }
+.account-settings .account-export-status > div:first-child { align-items: center; min-height: 38px; }
+.account-settings .account-export-status > div:first-child span,
+.account-settings .account-export-status dt { color: #94a792; font-size: 11px; font-weight: 400; letter-spacing: 0; text-transform: none; }
+.account-settings .account-export-status > div:first-child strong { font-size: 12px; font-weight: 700; }
+.account-settings .account-export-status > p { margin: 0 0 9px; color: #aebdaf; font-size: 11px; line-height: 1.45; }
+.account-settings .account-export-status dl { display: grid; gap: 0; margin: 0; }
+.account-settings .account-export-status dl > div { display: grid; grid-template-columns: minmax(75px, 1fr) auto; align-items: baseline; gap: 10px; min-height: 31px; padding: 7px 0; border-top: 1px solid #263a2b; }
+.account-settings .account-export-status dd { color: #d9e5d5; font-size: 11px; font-variant-numeric: tabular-nums; text-align: right; }
+.account-settings .account-inline-note { padding: 0 0 0 27px; border: 0; background: transparent; }
+.account-settings .account-rights-buttons { grid-template-columns: 1fr; gap: 7px; padding-left: 27px; }
+.account-settings .account-rights-buttons button,
+.account-settings .account-danger { box-sizing: border-box; display: flex; align-items: center; justify-content: flex-start; gap: 9px; width: 100%; min-height: 38px; padding: 8px 11px; border: 1px solid #405645; border-radius: 5px; background: #1b2b20; color: #e0e9db; font: inherit; font-size: 12px; font-weight: 650; cursor: pointer; }
+.account-settings .account-rights-buttons .account-primary { justify-content: flex-start; }
+.account-settings .account-rights-buttons .account-settings-description { margin: 0; }
+.account-settings .account-delete-block > div { padding: 12px 0 0 27px; }
 .account-settings .account-settings-button.is-danger,
 .account-settings .account-danger { color: #eeb1a3; }
 .account-settings .account-settings-button.is-danger svg { color: #eeb1a3; }
+.account-settings .account-settings-logout { margin-top: 16px; padding: 12px 14px; border-top: 1px solid #304335; }
