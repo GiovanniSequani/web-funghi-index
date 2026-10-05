@@ -57,6 +57,7 @@ export function AccountRightsPanel(props: {
   accountState: AccountState;
   compact?: boolean;
   exportReadyEmailOperational?: boolean;
+  settings?: boolean;
 }) {
   const canUseRights = props.accountState === 'active' || props.accountState === 'restricted';
   const rights = useAccountRights(canUseRights);
@@ -83,6 +84,7 @@ export function AccountRightsPanel(props: {
   const expiresAt = formatDateTime(rights.job?.expires_at ?? null);
   const size = formatBytes(rights.job?.size_bytes ?? null);
   const isPreparing = Boolean(rights.job && ['pending', 'building', 'retry'].includes(rights.job.status));
+  const ExportContainer = props.settings ? 'details' : 'div';
 
   const confirmDeletionRequest = async () => {
     if (!deletionConfirmed) return;
@@ -98,15 +100,15 @@ export function AccountRightsPanel(props: {
   };
 
   return (
-    <section className={'account-rights-panel' + (props.compact ? ' compact' : '')} aria-labelledby="account-rights-title">
-      <header>
+    <section className={'account-rights-panel' + (props.compact ? ' compact' : '')} aria-labelledby={props.settings ? undefined : 'account-rights-title'} aria-label={props.settings ? 'Gestione dati personali' : undefined}>
+      {!props.settings && <header>
         <ShieldAlert aria-hidden="true" />
         <div>
           <p>Privacy e controllo dati</p>
           <h3 id="account-rights-title">I tuoi dati</h3>
         </div>
         <a href="/account-e-dati/" target="_blank" rel="noreferrer">Dettagli</a>
-      </header>
+      </header>}
 
       {props.accountState === 'restricted' && (
         <p className="account-rights-limited">Export ed eliminazione restano disponibili anche con account sospeso. Archivio GPX e altre funzioni riservate rimangono bloccati.</p>
@@ -117,11 +119,12 @@ export function AccountRightsPanel(props: {
       )}
       {rights.error && rights.available !== false && <p className="account-message error" role="alert">{rights.error}</p>}
 
-      <div className="account-export-block">
-        <div className="account-rights-section-title">
+      <ExportContainer className="account-export-block">
+        {props.settings && <summary><span className="account-settings-button"><FileArchive size={17} aria-hidden="true" /> Esporta dati</span><span className="account-settings-description">Prepara una copia dei tuoi dati e percorsi in formato ZIP.</span></summary>}
+        {!props.settings && <div className="account-rights-section-title">
           <FileArchive aria-hidden="true" />
           <div><strong>Export personale</strong><span>Archivio ZIP privato e temporaneo</span></div>
-        </div>
+        </div>}
         <p>Include dati account e profilo, accettazioni, metadati delle tracce, modifiche, marker, eventi minimi di servizio e i file GPX ancora presenti.</p>
 
         {rights.loading && <div className="account-state"><span className="details-spinner" /> Verifica export…</div>}
@@ -161,15 +164,17 @@ export function AccountRightsPanel(props: {
               <FileArchive size={16} aria-hidden="true" /> {rights.busy === 'request_export' ? 'Richiesta…' : 'Richiedi export'}
             </button>
           )}
+          {props.settings && <p className="account-settings-description">{rights.job && isExportDownloadable(rights.job) ? 'Salva la copia sul dispositivo prima della scadenza.' : 'L’archivio viene preparato in background e avrà una scadenza.'}</p>}
           <button type="button" disabled={rights.loading || rights.busy !== null || rights.available === false} onClick={() => void rights.refresh()}>
             <RefreshCw size={16} aria-hidden="true" /> Aggiorna
           </button>
+          {props.settings && <p className="account-settings-description">Controlla lo stato della preparazione e la scadenza del download.</p>}
         </div>
         <p className="account-rights-note"><Clock3 size={14} aria-hidden="true" /> Il file è privato e temporaneo. Scaricalo prima della scadenza e prima di confermare la cancellazione.</p>
-      </div>
+      </ExportContainer>
 
       <details className="account-delete-block">
-        <summary><Trash2 size={17} aria-hidden="true" /> Elimina account e dati</summary>
+        <summary>{props.settings ? <><span className="account-settings-button is-danger"><Trash2 size={17} aria-hidden="true" /> Elimina account e dati</span><span className="account-settings-description">Richiedi la cancellazione definitiva, con conferma via email.</span></> : <><Trash2 size={17} aria-hidden="true" /> Elimina account e dati</>}</summary>
         <div>
           <p>L’operazione è definitiva. Verranno eliminati account, profilo, percorsi GPX, ritrovamenti, modifiche, export temporanei ed email automatiche riconducibili all’account.</p>
           <p>La rimozione avviene appena possibile; eventuali residui tecnici entro 30 giorni. Possono restare solo modelli e risultati aggregati che non permettono di risalire all’account o ai luoghi.</p>
@@ -189,6 +194,7 @@ export function AccountRightsPanel(props: {
               <button className="account-danger" type="button" disabled={!deletionConfirmed || rights.busy !== null || rights.available === false} onClick={() => void confirmDeletionRequest()}>
                 <Trash2 size={16} aria-hidden="true" /> {rights.busy === 'request_deletion' ? 'Invio…' : 'Invia email di conferma'}
               </button>
+              {props.settings && <p className="account-settings-description">Ricevi il link per confermare la cancellazione dell’account.</p>}
             </>
           )}
         </div>

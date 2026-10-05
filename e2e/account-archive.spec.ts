@@ -22,7 +22,13 @@ for (const width of [1280, 390]) {
     await expect(drawer.locator('.account-rights-panel')).toHaveCount(0);
     await drawer.getByRole('button', { name: 'Impostazioni', exact: true }).click();
     await expect(drawer.locator('.gpx-track-list')).toHaveCount(0);
-    await expect(drawer.getByRole('heading', { name: 'Utilizzo account' })).toBeVisible();
+    const sizes = await drawer.locator('.account-settings-button').evaluateAll(elements => elements.map(el => ({ width: el.getBoundingClientRect().width, height: el.getBoundingClientRect().height })));
+    expect(new Set(sizes.map(size => Math.round(size.width))).size).toBe(1);
+    expect(new Set(sizes.map(size => Math.round(size.height))).size).toBe(1);
+    await page.screenshot({ path: `${visualDir}/settings-menu-${width}.png`, fullPage: true });
+    await drawer.locator('.account-usage summary').click();
+    await expect(drawer.getByText('Massimo per file', { exact: true })).toBeVisible();
+    await drawer.locator('.account-export-block summary').click();
     await expect(drawer.getByRole('button', { name: 'Richiedi export' })).toBeVisible();
     await drawer.getByRole('button', { name: 'Cambia password' }).click();
     await expect(drawer.getByRole('status')).toContainText('Controlla la tua email');
@@ -238,6 +244,7 @@ for (const state of ['restricted', 'deletion_pending'] as const) {
       await expect(drawer.getByRole('button', { name: 'Richiedi export' })).toHaveCount(0);
       await expect(drawer.getByRole('button', { name: 'Cambia password' })).toBeDisabled();
     } else {
+      await drawer.locator('.account-export-block summary').click();
       await expect(drawer.getByRole('button', { name: 'Richiedi export' })).toBeVisible();
     }
     await page.setViewportSize({ width: 390, height: 844 });
@@ -307,9 +314,10 @@ test('desktop autenticato: username, limiti e tracce hanno una gerarchia chiara'
   await expect(drawer.getByRole('heading', { name: 'mario_rossi' })).toBeVisible();
   await expect(drawer.getByText('mario@example.test')).toBeVisible();
   await drawer.getByRole('button', { name: 'Impostazioni', exact: true }).click();
-  await expect(drawer.getByRole('heading', { name: 'I tuoi dati' })).toBeVisible();
+  await drawer.locator('.account-export-block summary').click();
   await drawer.getByRole('button', { name: 'Richiedi export' }).click();
   await expect(drawer.getByText('In coda')).toBeVisible();
+  await drawer.locator('.account-usage summary').click();
   await expect(drawer.getByText('Tracce pronte', { exact: true })).toBeVisible();
   await expect(drawer.getByText('Massimo per file', { exact: true })).toBeVisible();
   await expect(drawer.getByText('GPX non compresso', { exact: true })).toBeVisible();
@@ -462,6 +470,7 @@ test('lifecycle ristretto: documenti e riattivazione senza accesso GPX, desktop 
   await expect(drawer.locator('.lifecycle-documents summary').nth(0)).toContainText('Termini');
   await expect(drawer.locator('.lifecycle-documents summary').nth(1)).toContainText('Privacy');
   await drawer.getByRole('button', { name: 'Impostazioni', exact: true }).click();
+  await drawer.locator('.account-export-block summary').click();
   await expect(drawer.getByRole('button', { name: 'Richiedi export' })).toBeVisible();
   expect(privateArchiveRequests).toBe(0);
   await expect(page.locator('[data-map-instance="restricted-original"]')).toBeVisible();

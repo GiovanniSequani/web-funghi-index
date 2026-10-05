@@ -5,6 +5,9 @@ import {
   Cloud,
   CloudDownload,
   FolderArchive,
+  HardDrive,
+  KeyRound,
+  FileText,
   Settings,
   Eye,
   EyeOff,
@@ -684,8 +687,8 @@ export function AccountArchiveDrawer(props: {
         {sessionState.session && settingsOpen && <section className="account-settings" aria-label="Impostazioni personali">
           {authError && <p className="account-message error" role="alert">{authError}</p>}
           {authNotice && <p className="account-message success" role="status">{authNotice}</p>}
-          <section className="account-usage">
-            <h2>Utilizzo account</h2>
+          <details className="account-settings-option account-usage">
+            <summary><span className="account-settings-button"><HardDrive size={17} aria-hidden="true" /> Utilizzo account</span><span className="account-settings-description">Stato dell’account, numero di percorsi e limiti dei file.</span></summary>
             <div className="archive-summary">
               <div><span>Stato</span><strong>{props.lifecycle.loading ? 'Verifica…' : props.lifecycle.access?.account_state === 'deletion_pending' ? 'In eliminazione' : props.lifecycle.fullAccess ? 'Attivo' : 'Limitato'}</strong></div>
               {props.lifecycle.fullAccess && <>
@@ -694,21 +697,21 @@ export function AccountArchiveDrawer(props: {
                 <div><span>GPX non compresso</span><strong>{archive?.config ? formatBytes(archive.config.max_uncompressed_bytes) : '—'}</strong></div>
               </>}
             </div>
-          </section>
+          </details>
           <section className="account-password-settings">
-            <h2>Password</h2>
-            <button type="button" disabled={authBusy || props.lifecycle.loading || props.lifecycle.access?.account_state === 'deletion_pending' || !sessionState.session.user.email} onClick={() => void runAuth(async () => {
+            <button className="account-settings-button" aria-describedby="settings-password-description" type="button" disabled={authBusy || props.lifecycle.loading || props.lifecycle.access?.account_state === 'deletion_pending' || !sessionState.session.user.email} onClick={() => void runAuth(async () => {
               await requestPasswordReset(sessionState.session!.user.email!);
               setAuthNotice('Controlla la tua email per scegliere una nuova password.');
-            })}>Cambia password</button>
+            })}><KeyRound size={17} aria-hidden="true" /> Cambia password</button>
+            <p id="settings-password-description" className="account-settings-description">Ricevi via email il link per scegliere una nuova password.</p>
           </section>
-          {!props.lifecycle.loading && (props.lifecycle.access || props.lifecycle.fullAccess) && <AccountRightsPanel accountState={props.lifecycle.access?.account_state ?? 'active'} />}
+          {!props.lifecycle.loading && (props.lifecycle.access || props.lifecycle.fullAccess) && <AccountRightsPanel accountState={props.lifecycle.access?.account_state ?? 'active'} settings />}
           <nav className="account-settings-links" aria-label="Documenti account">
-            <a href="/termini/" target="_blank" rel="noreferrer">Termini</a>
-            <a href="/privacy/" target="_blank" rel="noreferrer">Privacy</a>
-            <a href="/account-e-dati/" target="_blank" rel="noreferrer">Account e dati</a>
+            <div><a className="account-settings-button" href="/termini/" target="_blank" rel="noreferrer"><FileText size={17} aria-hidden="true" /> Termini</a><p className="account-settings-description">Condizioni di utilizzo di FunghiTracker.</p></div>
+            <div><a className="account-settings-button" href="/privacy/" target="_blank" rel="noreferrer"><FileText size={17} aria-hidden="true" /> Privacy</a><p className="account-settings-description">Come vengono trattati i tuoi dati personali.</p></div>
+            <div><a className="account-settings-button" href="/account-e-dati/" target="_blank" rel="noreferrer"><FileText size={17} aria-hidden="true" /> Account e dati</a><p className="account-settings-description">Informazioni su accesso, conservazione e diritti.</p></div>
           </nav>
-          <button className="account-settings-signout" type="button" disabled={authBusy} onClick={() => void handleSignOut()}><LogOut size={16} /> Esci</button>
+          <div><button className="account-settings-button" type="button" disabled={authBusy} onClick={() => void handleSignOut()}><LogOut size={17} aria-hidden="true" /> Esci</button><p className="account-settings-description">Chiudi la sessione su questo browser.</p></div>
         </section>}
 
         {!sessionState.loading && !sessionState.session && (
