@@ -184,6 +184,65 @@ test('restricted calendar dates remain distinct from absent dates and open acces
   await expect(page.getByRole('button', { name: 'Chiudi avviso accesso' })).toBeVisible();
 });
 
+for (const mobile of [false, true]) test(`foreground revalidation keeps calendar, tiles and camera stable ${mobile ? 'mobile' : 'desktop'}`, async ({ page }) => {
+  await page.setViewportSize({ width: mobile ? 390 : 1280, height: 900 });
+  await setup(page);
+  await selectPoint(page, mobile);
+  const camera = await mapSnapshot(page);
+  await page.locator('.coordinate-popup-card').getByTitle('Chiudi', { exact: true }).click();
+  if (mobile) await page.getByRole('button', { name: 'Indice', exact: true }).click();
+  await page.getByRole('button', { name: /Apri calendario indice/ }).click();
+  await expect(page.locator('.calendar-day.predicted')).toHaveCount(5);
+  await page.getByRole('button', { name: '11 ottobre 2026: Previsione', exact: true }).click();
+  await page.getByRole('button', { name: /Apri calendario indice/ }).click();
+  await page.evaluate(() => {
+    const state = window as unknown as { forecastMap: import('maplibre-gl').Map; refreshSource: unknown; removedSources: number };
+    state.refreshSource = state.forecastMap.getSource('funghi-index-source');
+    state.removedSources = 0;
+    const original = state.forecastMap.removeSource;
+    state.forecastMap.removeSource = function (id) { if (id === 'funghi-index-source') state.removedSources++; return original.call(this, id); };
+  });
+  const pending: (() => void)[] = [];
+  await page.route('**/rest/v1/rpc/*', async route => {
+    if (/current_forecast|record_my_meaningful_activity/.test(new URL(route.request().url()).pathname)) await new Promise<void>(resolve => pending.push(resolve));
+    return route.fallback();
+  });
+  // Exercise the actual browser visibility listeners with both requests held pending.
+  await page.evaluate(() => {
+    Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'hidden' });
+    document.dispatchEvent(new Event('visibilitychange'));
+    Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'visible' });
+    document.dispatchEvent(new Event('visibilitychange'));
+  });
+  await expect.poll(() => pending.length).toBe(2);
+  await expect(page.locator('.calendar-day.predicted')).toHaveCount(5);
+  await expect(page.locator('.forecast-map-label')).toContainText('11 ott');
+  const sameSource = () => page.evaluate(() => {
+    const state = window as unknown as { forecastMap: import('maplibre-gl').Map; refreshSource: unknown; removedSources: number };
+    return { same: state.forecastMap.getSource('funghi-index-source') === state.refreshSource, removed: state.removedSources };
+  });
+  expect(await sameSource()).toEqual({ same: true, removed: 0 });
+  const replies = Promise.all(['current_forecast', 'record_my_meaningful_activity'].map(rpc => page.waitForResponse(response => response.url().endsWith('/' + rpc))));
+  pending.forEach(resolve => resolve());
+  await replies;
+  await page.clock.runFor(150);
+  expect(await sameSource()).toEqual({ same: true, removed: 0 });
+  await expect(page.locator('.calendar-day.predicted')).toHaveCount(5);
+  expect(await mapSnapshot(page)).toEqual(camera);
+  await expect(page.locator('[data-forecast-map="original"]')).toHaveCount(1);
+});
+
+test('foreground account restriction still removes forecasts and blocks analysis', async ({ page }) => {
+  await setup(page);
+  await page.getByRole('button', { name: /Apri calendario indice/ }).click();
+  await expect(page.locator('.calendar-day.predicted')).toHaveCount(5);
+  await page.getByRole('button', { name: '11 ottobre 2026: Previsione', exact: true }).click();
+  await page.route('**/rest/v1/rpc/record_my_meaningful_activity', route => route.fulfill({ contentType: 'application/json', body: JSON.stringify({ account_state: 'restricted', full_access: false, needs_terms_action: true, restriction_reason: 'terms_outdated' }) }));
+  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  await expect(page.locator('.forecast-map-label')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Chiudi avviso accesso' })).toBeVisible();
+});
+
 for (const width of [320, 820]) test(`index calendar fits a ${width}px viewport`, async ({ page }) => {
   await page.setViewportSize({ width, height: width === 320 ? 700 : 760 });
   await setup(page);

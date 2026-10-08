@@ -34,9 +34,12 @@ export function useAccountLifecycle(
   const sequenceRef = React.useRef(0);
   const initialSessionResolvedRef = React.useRef(false);
   const sessionRef = React.useRef(session);
+  const verifiedSessionIdRef = React.useRef<string | null | undefined>(undefined);
   sessionRef.current = session;
 
   const applyAccess = React.useCallback((nextAccess: AccountAccess) => {
+    sequenceRef.current += 1;
+    verifiedSessionIdRef.current = sessionRef.current?.user.id ?? null;
     setAccess(nextAccess);
     setError(null);
     setLoading(false);
@@ -46,16 +49,20 @@ export function useAccountLifecycle(
     activityKind?: MeaningfulActivityKind,
   ): Promise<AccountAccess | null> => {
     const sequence = ++sequenceRef.current;
-    setLoading(true);
-    setError(null);
+    const sessionId = sessionRef.current?.user.id ?? null;
+    // A same-account refresh is not a new, unverified session. Keep the
+    // last verified state while the server check runs; failures still close access.
+    setLoading(verifiedSessionIdRef.current !== sessionId);
     try {
       const nextConfig = await getAccountLifecyclePublicConfig();
-      if (sequence !== sequenceRef.current) return null;
+      if (sequence !== sequenceRef.current || sessionId !== (sessionRef.current?.user.id ?? null)) return null;
       setConfig(nextConfig);
 
       const currentSession = sessionRef.current;
       if (!currentSession || !nextConfig.api_available || !nextConfig.lifecycle_enabled) {
         setAccess(null);
+        verifiedSessionIdRef.current = sessionId;
+        setError(null);
         setLoading(false);
         return null;
       }
@@ -63,12 +70,15 @@ export function useAccountLifecycle(
       const nextAccess = activityKind
         ? await recordMyMeaningfulActivity(activityKind)
         : await getMyAccountAccess();
-      if (sequence !== sequenceRef.current) return null;
+      if (sequence !== sequenceRef.current || sessionId !== (sessionRef.current?.user.id ?? null)) return null;
       setAccess(nextAccess);
+      verifiedSessionIdRef.current = sessionId;
+      setError(null);
       setLoading(false);
       return nextAccess;
     } catch (cause) {
-      if (sequence !== sequenceRef.current) return null;
+      if (sequence !== sequenceRef.current || sessionId !== (sessionRef.current?.user.id ?? null)) return null;
+      verifiedSessionIdRef.current = undefined;
       setConfig(null);
       setAccess(null);
       setError(toAccountError(cause).message);
@@ -97,12 +107,13 @@ export function useAccountLifecycle(
     sequenceRef.current += 1;
   }, []);
 
+  const sameSession = verifiedSessionIdRef.current === (session?.user.id ?? null);
   return {
     config,
-    access,
-    loading,
+    access: sameSession ? access : null,
+    loading: sessionLoading || loading || (!sameSession && !error),
     error,
-    fullAccess: hasLifecycleFullAccess(Boolean(session), config, access),
+    fullAccess: sameSession && !sessionLoading && !error && hasLifecycleFullAccess(Boolean(session), config, access),
     refresh,
     applyAccess,
   };

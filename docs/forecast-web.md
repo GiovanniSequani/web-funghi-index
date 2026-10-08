@@ -50,6 +50,10 @@ identify forecast values; no diagnostic factors are invented for forecasts.
 - Recheck every 60 seconds while visible/online, on returning to the page,
   after connectivity resumes and on explicit refresh. Refresh failure/null
   never falls back to previously loaded forecast values.
+- Background checks keep an already verified, unexpired forecast visible
+  while pending. The same version/checksum/emission/expiry preserves object
+  identity: no tile-source rebuild or point-series reload. A new emission
+  replaces it atomically. Failure/null/expiry/access loss still removes it.
 - A deadline timer removes forecast tiles and point series at `valid_until`,
   even without another request. Every point/tile load also checks expiry.
 - Versioned manifest and chunks use HTTP/CDN cache. In-memory manifest keyed
@@ -104,3 +108,10 @@ shorter forecast losing the selected date without silently replacing it.
 Real-data screenshots used the latest published `current_forecast` pointer; the browser
 waited for the forecast raster source to load. Account sessions/access were
 fixtures; no real account was used or modified.
+
+Foreground-refresh regression checks, 2026-10-08: 179 unit tests passed;
+TypeScript/production build passed; 17 fixture-based Playwright checks passed
+(the two optional public-data checks were skipped). Desktop/mobile tests hold
+both foreground account and forecast requests pending and assert that calendar
+dates, the existing raster source and map camera remain unchanged before and
+after same-emission responses. A server restriction still removes forecasts.

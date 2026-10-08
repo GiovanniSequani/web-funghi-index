@@ -19,6 +19,14 @@ The map remains mounted while account panels change state. Lifecycle updates
 clear private archive state when access is lost but do not change map camera,
 zoom, bearing, or pitch.
 
+Foreground and explicit refreshes recheck the backend without setting initial
+loading for the same already verified session. This avoids hiding map forecasts
+and reloading index dates while a routine check is pending. Logout or a different
+user never reuses that access; a failed check clears it immediately. Obsolete
+replies cannot overwrite a newer session or an access update from an account
+action. Private operations remain server-authorized by RPC/RLS, not by this
+temporary UI continuity.
+
 ## Backend authority and fail-closed behavior
 
 When lifecycle is enabled, the browser never derives access from the JWT,

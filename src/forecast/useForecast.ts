@@ -21,10 +21,20 @@ export function useForecast(enabled: boolean, loader = loadCurrentForecast) {
   React.useEffect(() => {
     if (!enabled) { setState(idle()); clearForecastCaches(); return; }
     const controller = new AbortController();
-    setState({ status: 'loading', data: null, message: null });
+    // Revalidate without clearing an unexpired forecast already on screen.
+    setState(current => current.status === 'success' && current.data && isForecastFresh(current.data)
+      ? current : { status: 'loading', data: null, message: null });
     void loader(controller.signal).then(data => {
       if (controller.signal.aborted) return;
-      setState(isForecastFresh(data) ? { status: 'success', data, message: null } : failed(new DataUnavailableError('Previsione scaduta.')));
+      setState(current => {
+        if (!isForecastFresh(data)) return failed(new DataUnavailableError('Previsione scaduta.'));
+        // Immutable version/checksum identity also preserves map source and point-series identity.
+        if (current.status === 'success' && current.data && current.data.pointer.version === data.pointer.version
+          && current.data.pointer.manifest_sha256 === data.pointer.manifest_sha256
+          && current.data.pointer.issued_at === data.pointer.issued_at
+          && current.data.pointer.valid_until === data.pointer.valid_until) return current;
+        return { status: 'success', data, message: null };
+      });
     }, error => { if (!controller.signal.aborted) setState(failed(error)); });
     return () => controller.abort();
   }, [enabled, attempt, loader]);
