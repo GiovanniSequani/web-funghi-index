@@ -1,0 +1,25 @@
+.index-mode-switch { margin-bottom: 14px; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.control-panel .index-mode-switch button.active.forecast { background: #284858; border-color: #72bfd7; color: #d6f2fb; }
+.forecast-map-label { position: absolute; top: 72px; left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 8px; max-width: calc(100vw - 130px); padding: 7px 11px; border: 1px solid #72bfd7; border-radius: 5px; background: #152d38; color: #d6f2fb; font-size: 12px; z-index: 3; white-space: nowrap; }
+.forecast-dates { display: flex; flex-wrap: wrap; gap: 5px; }
+.forecast-dates button { flex: 1; min-width: 44px; min-height: 36px; padding: 6px; border: 1px dashed #507787; border-radius: 4px; background: #152831; color: #bddeea; font: inherit; font-size: 12px; cursor: pointer; }
+.forecast-dates button.active { border-style: solid; border-color: #72bfd7; background: #284858; color: #e0f5fb; }
+.forecast-info { margin: 10px 0; color: #a0b6be; font-size: 11px; line-height: 1.5; }
+.forecast-info summary { width: fit-content; cursor: pointer; color: #a8d7e5; }
+.forecast-info > div { padding: 8px 0; }
+.forecast-info dl { margin: 0; }
+.forecast-info dl > div { display: flex; flex-wrap: wrap; gap: 4px 8px; }
+.forecast-info dt { color: #829b9c; }
+.forecast-info dd { margin: 0; }
+.forecast-info p { margin: 7px 0; }
+.forecast-info a { color: #a8d7e5; }
+.forecast-state { display: flex; align-items: center; gap: 8px; margin: 8px 0; color: #a0b6be; font-size: 11px; line-height: 1.5; }
+.forecast-state button { padding: 4px 7px; background: transparent; border: 1px solid #507787; border-radius: 4px; color: #bddeea; font: inherit; cursor: pointer; }
+.index-history-legend [data-species="forecast"]::before { background: none; height: 0; border-top: 2px dashed #86d1ec; }
+.index-history-legend [data-species="forecast"] { color: #a8d7e5; }
+.index-history-forecast-note { margin: 8px 0 0; color: #a8d7e5; font-size: 11px; }
+@media (max-width: 640px) {
+  .forecast-map-label { top: 56px; left: 10px; transform: none; font-size: 11px; }
+  .index-history-heading { flex-wrap: wrap; gap: 8px; }
+  .index-history-legend { flex-wrap: wrap; }
+}

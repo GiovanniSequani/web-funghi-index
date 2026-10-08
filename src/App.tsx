@@ -21,6 +21,12 @@ import { DEFAULT_TILE_SET, getAvailableTileSets, tileUrl } from './supabaseTiles
 import { BASE_MAP_MAX_ZOOM, PLACE_LABEL_LAYER_ID, SATELLITE_STYLE } from './mapStyle';
 import { installTouchLongPress } from './mapLongPress';
 import { useMapSelectionMarker } from './useMapSelectionMarker';
+import { forecastTileUrl } from './forecast/client';
+import { canAccessForecast } from './forecast/types';
+import { useForecast } from './forecast/useForecast';
+import { ForecastInfo } from './forecast/ForecastInfo';
+import { formatShortDate } from './pointDetails/formatters';
+import './forecast/forecast.css';
 import { PointDetailsDrawer } from './pointDetails/PointDetailsDrawer';
 import type { MapPoint } from './pointDetails/types';
 import type { ActiveLayer, LocationStatus, Species, TileSet } from './types';
@@ -158,6 +164,15 @@ function App() {
   const accountLifecycle = useAccountLifecycle(accountSession.session, accountSession.loading);
   const indexAccessReady = !accountSession.loading && !accountLifecycle.loading;
   const fullIndexAccess = Boolean(accountSession.session && accountLifecycle.fullAccess);
+  const forecastAllowed = canAccessForecast(Boolean(accountSession.session), accountSession.loading || accountLifecycle.loading || Boolean(accountLifecycle.error), accountLifecycle.access);
+  const { state: forecastState, retry: refreshForecast } = useForecast(forecastAllowed);
+  const forecast = forecastState.status === 'success' ? forecastState.data : null;
+  const [indexMode, setIndexMode] = React.useState<'official' | 'forecast'>('official');
+  const [forecastDate, setForecastDate] = React.useState('');
+  const showingForecast = forecastAllowed && indexMode === 'forecast';
+  const todayInItaly = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Rome' }).format(new Date());
+  const selectedForecastDate = forecast?.manifest.dates.includes(forecastDate) ? forecastDate : forecast?.manifest.dates.find(date => date >= todayInItaly) ?? forecast?.manifest.dates.at(-1) ?? '';
+  React.useEffect(() => { if (!forecastAllowed) setIndexMode('official'); }, [forecastAllowed]);
   const [accessNoticeOpen, setAccessNoticeOpen] = React.useState(false);
   const accessNoticeKeyRef = React.useRef<string | null>(null);
   const [cloudTracks, setCloudTracks] = React.useState<CloudMapTrack[]>([]);
@@ -431,13 +446,15 @@ function App() {
 
     if (activeLayer === 'off' || !selectedDate || !selectedVersion) return;
 
+    if (showingForecast && (!forecast || !selectedForecastDate || activeLayer !== 'porcini')) return;
     const species = activeLayer as Species;
     map.addSource(TILE_SOURCE_ID, {
       type: 'raster',
-      tiles: [tileUrl(species, selectedTileSet)],
+      tiles: [showingForecast ? forecastTileUrl(forecast!, selectedForecastDate) : tileUrl(species, selectedTileSet)],
       tileSize: 256,
-      minzoom: 3,
-      maxzoom: 13,
+      minzoom: showingForecast ? forecast!.manifest.tile_zooms[0] : 3,
+      maxzoom: showingForecast ? forecast!.manifest.tile_zooms[1] : 13,
+      bounds: showingForecast ? [forecast!.manifest.bbox.west, forecast!.manifest.bbox.south, forecast!.manifest.bbox.east, forecast!.manifest.bbox.north] : undefined,
     });
     map.addLayer({
       id: TILE_LAYER_ID,
@@ -446,8 +463,8 @@ function App() {
       paint: {
         'raster-opacity': opacity,
       },
-    }, PLACE_LABEL_LAYER_ID);
-  }, [activeLayer, mapReady, selectedDate, selectedTileSet, selectedVersion]);
+    }, map.getLayer(GPX_EXCLUDED_LAYER_ID) ? GPX_EXCLUDED_LAYER_ID : PLACE_LABEL_LAYER_ID);
+  }, [activeLayer, mapReady, selectedDate, selectedTileSet, selectedVersion, showingForecast, forecast, selectedForecastDate]);
 
   React.useEffect(() => {
     const map = mapRef.current;
@@ -754,6 +771,8 @@ function App() {
         <span>Legenda</span>
       </button>
 
+      {showingForecast && activeLayer !== 'off' && <div className="forecast-map-label" role="status"><strong>Previsione porcini</strong><span>{forecast ? formatShortDate(selectedForecastDate) : 'Non disponibile'}</span></div>}
+
       <aside
         id="index-legend-panel"
         className={`legend-panel${legendOpen ? '' : ' collapsed'}`}
@@ -792,7 +811,7 @@ function App() {
             <p className="eyebrow">Indice sulla mappa</p>
           </div>
           <div className="panel-header-actions">
-            <button className="icon-button" type="button" onClick={() => loadTileSets()} title="Aggiorna tileset">
+            <button className="icon-button" type="button" onClick={() => { void loadTileSets(); if (forecastAllowed) refreshForecast(); }} title="Aggiorna tileset">
               <RefreshCw size={18} aria-hidden="true" />
             </button>
             <button className="icon-button mobile-index-close" type="button" onClick={() => setPanelOpen(false)} title="Nascondi pannello indice" aria-label="Nascondi pannello indice">
@@ -801,6 +820,10 @@ function App() {
           </div>
         </header>
 
+        {forecastAllowed && <div className="segmented index-mode-switch" aria-label="Tipo di indice">
+          <button type="button" className={indexMode === 'official' ? 'active' : ''} aria-pressed={indexMode === 'official'} onClick={() => setIndexMode('official')}>Ufficiale</button>
+          <button type="button" className={showingForecast ? 'active forecast' : ''} aria-pressed={showingForecast} onClick={() => { setIndexMode('forecast'); setActiveLayer('porcini'); setCalendarOpen(false); }}>Previsione</button>
+        </div>}
 
         <div className="field-group">
           <span className="label-row">
@@ -821,6 +844,8 @@ function App() {
             <button
               type="button"
               className={activeLayer === 'finferli' ? 'active finferli' : ''}
+              disabled={showingForecast}
+              title={showingForecast ? 'Previsione disponibile solo per porcini' : undefined}
               onClick={() => setActiveLayer('finferli')}
             >
               Finferli
@@ -828,6 +853,13 @@ function App() {
           </div>
         </div>
 
+        {showingForecast ? <div className="dataset-picker">
+          <span className="label-row"><CalendarDays size={15} aria-hidden="true" /> Data prevista · porcini</span>
+          {forecast ? <>
+            <div className="forecast-dates" aria-label="Date previsionali">{forecast.manifest.dates.map(date => <button type="button" key={date} aria-pressed={date === selectedForecastDate} className={date === selectedForecastDate ? 'active' : ''} onClick={() => setForecastDate(date)}>{formatShortDate(date)}</button>)}</div>
+            <ForecastInfo forecast={forecast} />
+          </> : <div className="forecast-state" role="status"><span>{forecastState.status === 'loading' ? 'Verifica previsione…' : forecastState.message ?? 'Previsione non disponibile.'}</span>{forecastState.status !== 'loading' && <button type="button" onClick={refreshForecast}>Riprova</button>}</div>}
+        </div> : <>
         <div className="dataset-picker">
           <span className="label-row">
             <CalendarDays size={15} aria-hidden="true" />
@@ -938,6 +970,7 @@ function App() {
           <p className="index-access-note">Indice pubblico disponibile da D-28 a D-7.</p>
         )}
         {tilesError && <p className="error-text">{tilesError}</p>}
+        </>}
 
         <div className="field-group">
           <span className="label-row">
@@ -966,6 +999,8 @@ function App() {
         <IndexAnalysisDrawer
           point={analysisPoint}
           initialSpecies={activeLayer === 'finferli' ? 'finferli' : 'porcini'}
+          forecastState={forecastAllowed ? forecastState : undefined}
+          onRetryForecast={refreshForecast}
           onClose={() => { setAnalysisPoint(null); setSelectedMapPoint(null); }}
         />
       )}

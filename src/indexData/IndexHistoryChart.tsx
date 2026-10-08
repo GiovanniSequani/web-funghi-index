@@ -4,6 +4,7 @@ import {
   Line,
   LineChart,
   ReferenceLine,
+  ReferenceArea,
   ResponsiveContainer,
   Tooltip,
   XAxis,
@@ -14,9 +15,14 @@ import { formatLongDate, formatShortDate } from '../pointDetails/formatters';
 import { indexFromClientX, moveSelectedIndex } from '../pointDetails/geo';
 import type { ResourceState } from '../pointDetails/types';
 import type { IndexHistoryDay, IndexHistoryPointData } from './historyTypes';
+import { buildIndexTimeline } from '../forecast/chartData';
+import type { Forecast, ForecastPoint } from '../forecast/types';
+import { ForecastInfo } from '../forecast/ForecastInfo';
+import type { IndexPointData } from './types';
 
 const COLORS = {
   porcini: '#d69b52',
+  forecast: '#86d1ec',
   finferli: '#55bfc2',
   current: '#edf4e5',
   selection: 'rgba(237, 244, 229, .48)',
@@ -25,13 +31,13 @@ const COLORS = {
 
 export type IndexHistoryChartDatum = IndexHistoryDay & {
   porciniForecast?: number | null;
-  finferliForecast?: number | null;
 };
 
 type TooltipItem = {
   name?: string;
   value?: number | string;
   color?: string;
+  payload?: { predicted?: boolean };
 };
 
 function HistoryTooltip(props: {
@@ -40,7 +46,7 @@ function HistoryTooltip(props: {
   payload?: TooltipItem[];
 }) {
   if (!props.active || !props.label) return null;
-  const values = (props.payload ?? []).filter((item) => typeof item.value === 'number');
+  const values = (props.payload ?? []).filter((item) => typeof item.value === 'number' && (item.name !== 'Porcini previsti' || item.payload?.predicted));
   return (
     <div className="weather-tooltip index-history-tooltip" role="tooltip">
       <strong>{formatLongDate(props.label)}</strong>
@@ -69,24 +75,35 @@ function scoreLabel(value: number | null): string {
 export function IndexHistoryChart(props: {
   state: ResourceState<IndexHistoryPointData>;
   onRetry: () => void;
+  forecastState?: ResourceState<Forecast>;
+  forecastPointState?: ResourceState<ForecastPoint>;
+  onRetryForecast?: () => void;
+  currentPoint?: IndexPointData | null;
 }) {
   const { state, onRetry } = props;
   const [selectedIndex, setSelectedIndex] = React.useState(0);
   const frameRef = React.useRef<HTMLDivElement | null>(null);
   const data = state.status === 'success' ? state.data : null;
+  const forecast = props.forecastState?.status === 'success' ? props.forecastState.data : null;
+  const forecastPoint = forecast && props.forecastPointState?.status === 'success' ? props.forecastPointState.data : null;
+  const days = React.useMemo(() => buildIndexTimeline(data, forecastPoint, props.currentPoint ?? undefined), [data, forecastPoint, props.currentPoint]);
+  const selectedDay = days[Math.min(selectedIndex, days.length - 1)];
+  const boundary = days.filter(day => !day.predicted).at(-1)?.date;
+  const predictedDays = days.filter(day => day.predicted);
+  const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Rome' }).format(new Date());
 
   React.useEffect(() => {
-    if (data) setSelectedIndex(currentHistoryIndex(data));
-  }, [data?.version, data?.row, data?.col]);
+    setSelectedIndex(boundary ? Math.max(0, days.findIndex(day => day.date === boundary)) : 0);
+  }, [data?.version, data?.row, data?.col, forecastPoint?.version, forecastPoint?.row, forecastPoint?.col, props.currentPoint?.indexDate, props.currentPoint?.row, props.currentPoint?.col]);
 
   const selectFromClientX = (clientX: number) => {
     const bounds = frameRef.current?.getBoundingClientRect();
-    if (!bounds || !data?.days.length) return;
-    setSelectedIndex(indexFromClientX(clientX, bounds.left, bounds.width, data.days.length));
+    if (!bounds || !days.length) return;
+    setSelectedIndex(indexFromClientX(clientX, bounds.left, bounds.width, days.length));
   };
   const onKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
-    if (!data?.days.length) return;
-    const next = moveSelectedIndex(selectedIndex, event.key, data.days.length);
+    if (!days.length) return;
+    const next = moveSelectedIndex(selectedIndex, event.key, days.length);
     if (next === selectedIndex) return;
     event.preventDefault();
     setSelectedIndex(next);
@@ -103,11 +120,12 @@ export function IndexHistoryChart(props: {
       <div className="index-history-heading">
         <div>
           <h2 id="index-history-title">Andamento recente</h2>
-          <span>Ultimi 28 giorni · score 0–100</span>
+          <span>{predictedDays.length ? 'Storico ufficiale e previsione · score 0–100' : 'Storico ufficiale · score 0–100'}</span>
         </div>
         <div className="index-history-legend" aria-label="Legenda">
           <span data-species="porcini">Porcini</span>
           <span data-species="finferli">Finferli</span>
+          {predictedDays.length > 0 && <span data-species="forecast">Porcini previsti</span>}
         </div>
       </div>
 
@@ -130,21 +148,21 @@ export function IndexHistoryChart(props: {
         </div>
       )}
 
-      {data && data.days.length > 0 && (
+      {days.length > 0 && (
         <>
           <div
             ref={frameRef}
             className="index-history-chart"
             tabIndex={0}
             role="group"
-            aria-label="Storico indice. Usa freccia sinistra e destra per cambiare giorno."
+            aria-label={`${predictedDays.length ? 'Andamento indice ufficiale e previsto' : 'Storico indice'}. Usa freccia sinistra e destra per cambiare giorno.`}
             onKeyDown={onKeyDown}
             onTouchStart={(event) => selectFromClientX(event.touches[0].clientX)}
             onTouchMove={(event) => selectFromClientX(event.touches[0].clientX)}
           >
             <ResponsiveContainer width="100%" height={190}>
               <LineChart
-                data={data.days as IndexHistoryChartDatum[]}
+                data={days}
                 margin={{ top: 12, right: 10, bottom: 0, left: -18 }}
                 onMouseMove={selectFromChart}
                 onClick={selectFromChart}
@@ -153,7 +171,7 @@ export function IndexHistoryChart(props: {
                 <CartesianGrid stroke={COLORS.grid} vertical={false} />
                 <XAxis
                   dataKey="date"
-                  ticks={data.days.filter((_, index) => index % 5 === 0 || index === data.days.length - 1).map((day) => day.date)}
+                  ticks={days.filter((_, index) => index % 5 === 0 || index === days.length - 1).map((day) => day.date)}
                   tickFormatter={formatShortDate}
                   axisLine={false}
                   tickLine={false}
@@ -168,16 +186,18 @@ export function IndexHistoryChart(props: {
                   tickLine={false}
                   tick={{ fill: '#82917d', fontSize: 9 }}
                 />
-                <ReferenceLine
-                  x={data.indexDate}
+                {predictedDays.length > 0 && <ReferenceArea x1={boundary ?? predictedDays[0].date} x2={predictedDays.at(-1)?.date} fill={COLORS.forecast} fillOpacity={.09} label={{ value: 'Previsto', position: 'insideTopRight', fill: '#a8d7e5', fontSize: 9 }} />}
+                {boundary && <ReferenceLine
+                  x={boundary}
                   stroke={COLORS.current}
                   strokeWidth={1.5}
-                  label={{ value: 'oggi', position: 'insideTopRight', fill: '#b9c7b4', fontSize: 9 }}
+                  label={({ viewBox }) => viewBox && 'x' in viewBox && 'y' in viewBox ? <text x={Number(viewBox.x) - 6} y={Number(viewBox.y) + 12} textAnchor="end" fill="#b9c7b4" fontSize={9}>{predictedDays.length ? 'Ufficiale' : 'Ultimo indice'}</text> : null}
                   ifOverflow="extendDomain"
-                />
-                {data.days[selectedIndex]?.date !== data.indexDate && (
+                />}
+                {today !== boundary && days.some(day => day.date === today) && <ReferenceLine x={today} stroke={COLORS.selection} strokeDasharray="2 3" label={{ value: 'oggi', position: 'insideBottomRight', fill: '#b9c7b4', fontSize: 9 }} />}
+                {selectedDay?.date !== boundary && (
                   <ReferenceLine
-                    x={data.days[selectedIndex]?.date}
+                    x={selectedDay?.date}
                     stroke={COLORS.selection}
                     strokeDasharray="3 3"
                     ifOverflow="extendDomain"
@@ -198,6 +218,7 @@ export function IndexHistoryChart(props: {
                   connectNulls={false}
                   isAnimationActive={false}
                 />
+                {predictedDays.length > 0 && <Line dataKey="porciniForecast" name="Porcini previsti" stroke={COLORS.forecast} strokeWidth={2} strokeDasharray="5 4" dot={{ r: 2 }} activeDot={{ r: 3.5 }} connectNulls={false} isAnimationActive={false} />}
                 <Line
                   dataKey="finferliScore"
                   name="Finferli"
@@ -212,12 +233,16 @@ export function IndexHistoryChart(props: {
             </ResponsiveContainer>
           </div>
           <p className="index-history-readout" aria-live="polite">
-            <strong>{formatLongDate(data.days[selectedIndex]?.date ?? data.indexDate)}</strong>
-            <span>Porcini {scoreLabel(data.days[selectedIndex]?.porciniScore ?? null)}</span>
-            <span>Finferli {scoreLabel(data.days[selectedIndex]?.finferliScore ?? null)}</span>
+            <strong>{selectedDay ? formatLongDate(selectedDay.date) : ''}{selectedDay?.predicted ? ' · previsto' : ' · ufficiale'}</strong>
+            <span>{selectedDay?.predicted ? 'Porcini previsti' : 'Porcini'} {scoreLabel(selectedDay?.predicted ? selectedDay.porciniForecast : selectedDay?.porciniScore ?? null)}</span>
+            {!selectedDay?.predicted && <span>Finferli{selectedDay && data && selectedDay.date > data.days.at(-1)!.date ? ' storico' : ''} {scoreLabel(selectedDay?.finferliScore ?? null)}</span>}
           </p>
         </>
       )}
+      {props.forecastState && <>
+        {forecast ? <ForecastInfo forecast={forecast} /> : <p className="forecast-state" role="status">{props.forecastState.status === 'loading' ? 'Verifica previsione…' : props.forecastState.message ?? 'Previsione non disponibile.'}{props.forecastState.status !== 'loading' && <button type="button" onClick={props.onRetryForecast}>Riprova</button>}</p>}
+        {forecast && props.forecastPointState?.status !== 'success' && <p className="forecast-state" role="status">{props.forecastPointState?.status === 'loading' ? 'Caricamento previsione del punto…' : props.forecastPointState?.message ?? 'Previsione del punto non disponibile.'}{['error', 'unavailable'].includes(props.forecastPointState?.status ?? '') && <button type="button" onClick={props.onRetryForecast}>Riprova</button>}</p>}
+      </>}
     </section>
   );
 }

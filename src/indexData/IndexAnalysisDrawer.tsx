@@ -2,6 +2,9 @@ import React from 'react';
 import { ArrowLeft, CircleCheckBig, RefreshCw, TriangleAlert, X } from 'lucide-react';
 import { formatLongDate } from '../pointDetails/formatters';
 import type { MapPoint } from '../pointDetails/types';
+import type { ResourceState } from '../pointDetails/types';
+import type { Forecast } from '../forecast/types';
+import { useForecastPoint } from '../forecast/useForecast';
 import type { Species } from '../types';
 import { buildPorciniAnalysis, type IndexAnalysisFactor } from './analysis';
 import { IndexHistoryChart } from './IndexHistoryChart';
@@ -72,10 +75,14 @@ export function IndexAnalysisDrawer(props: {
   point: MapPoint;
   initialSpecies: Species;
   onClose: () => void;
+  forecastState?: ResourceState<Forecast>;
+  onRetryForecast?: () => void;
 }) {
   const { point, initialSpecies, onClose } = props;
   const { state, retry } = useIndexPoint(point, true);
   const { state: historyState, retry: retryHistory } = useIndexHistory(point, true);
+  const forecast = props.forecastState?.status === 'success' ? props.forecastState.data : null;
+  const { state: forecastPointState, retry: retryForecastPoint } = useForecastPoint(point, forecast);
   const [species, setSpecies] = React.useState<Species>(initialSpecies);
   const closeButtonRef = React.useRef<HTMLButtonElement | null>(null);
 
@@ -140,7 +147,7 @@ export function IndexAnalysisDrawer(props: {
       </div>
 
       <div className="point-details-content">
-        <IndexHistoryChart state={historyState} onRetry={retryHistory} />
+        <IndexHistoryChart state={historyState} onRetry={retryHistory} currentPoint={state.status === 'success' ? state.data : null} forecastState={props.forecastState} forecastPointState={forecastPointState} onRetryForecast={() => { if (forecast) retryForecastPoint(); else props.onRetryForecast?.(); }} />
         {(state.status === 'loading' || state.status === 'idle') && (
           <div className="details-resource-message" data-status="loading" role="status">
             <span className="details-spinner" aria-hidden="true" />
