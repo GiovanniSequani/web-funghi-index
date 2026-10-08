@@ -25,7 +25,8 @@ import { forecastTileUrl } from './forecast/client';
 import { canAccessForecast } from './forecast/types';
 import { useForecast } from './forecast/useForecast';
 import { ForecastInfo } from './forecast/ForecastInfo';
-import { formatShortDate } from './pointDetails/formatters';
+import { buildIndexCalendar } from './forecast/calendar';
+import { formatLongDate, formatShortDate } from './pointDetails/formatters';
 import './forecast/forecast.css';
 import { PointDetailsDrawer } from './pointDetails/PointDetailsDrawer';
 import type { MapPoint } from './pointDetails/types';
@@ -80,14 +81,6 @@ function ensureMixedMushroomMarkerImage(map: Map) {
 }
 
 const OPACITY_STEPS = [25, 50, 75, 100] as const;
-function uniqueDates(tileSets: TileSet[]): string[] {
-  return [...new Set(tileSets.map((tileSet) => tileSet.date))];
-}
-
-function versionsForDate(tileSets: TileSet[], date: string): string[] {
-  return tileSets.filter((tileSet) => tileSet.date === date).map((tileSet) => tileSet.version);
-}
-
 function parseTileDate(date: string): Date | null {
   const match = date.match(/^(\d{4})[-_](\d{2})[-_](\d{2})$/);
   if (!match) return null;
@@ -170,8 +163,8 @@ function App() {
   const [indexMode, setIndexMode] = React.useState<'official' | 'forecast'>('official');
   const [forecastDate, setForecastDate] = React.useState('');
   const showingForecast = forecastAllowed && indexMode === 'forecast';
-  const todayInItaly = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Rome' }).format(new Date());
-  const selectedForecastDate = forecast?.manifest.dates.includes(forecastDate) ? forecastDate : forecast?.manifest.dates.find(date => date >= todayInItaly) ?? forecast?.manifest.dates.at(-1) ?? '';
+  // Keep the chosen date when availability changes; never substitute a different forecast silently.
+  const selectedForecastDate = forecast?.manifest.dates.includes(forecastDate) ? forecastDate : '';
   React.useEffect(() => { if (!forecastAllowed) setIndexMode('official'); }, [forecastAllowed]);
   const [accessNoticeOpen, setAccessNoticeOpen] = React.useState(false);
   const accessNoticeKeyRef = React.useRef<string | null>(null);
@@ -200,15 +193,10 @@ function App() {
     () => ({ date: selectedDate, version: selectedVersion }),
     [selectedDate, selectedVersion],
   );
-  const availableDates = React.useMemo(() => uniqueDates(tileSets), [tileSets]);
-  const availableVersions = React.useMemo(
-    () => versionsForDate(tileSets, selectedDate),
-    [selectedDate, tileSets],
-  );
-  const selectedTileIndex = React.useMemo(
-    () => tileSets.findIndex((tileSet) => tileSet.date === selectedDate && tileSet.version === selectedVersion),
-    [selectedDate, selectedVersion, tileSets],
-  );
+  const indexDates = React.useMemo(() => buildIndexCalendar(tileSets, forecast?.manifest.dates, allTileSets[0]?.date), [tileSets, forecast, allTileSets]);
+  const forecastDateKeys = React.useMemo(() => new Set(indexDates.filter(day => !day.tileSet).map(day => day.date)), [indexDates]);
+  const displayedDate = showingForecast ? forecastDate : normalizeDateKey(selectedDate);
+  const displayedDateIndex = indexDates.findIndex(day => day.date === displayedDate);
   const availableDateKeys = React.useMemo(
     () => new Set(tileSets.map((tileSet) => normalizeDateKey(tileSet.date))),
     [tileSets],
@@ -225,6 +213,18 @@ function App() {
   );
   const calendarDays = React.useMemo(() => buildCalendarDays(calendarMonth), [calendarMonth]);
   const opacity = opacityPercent / 100;
+
+  React.useEffect(() => {
+    const map = mapRef.current;
+    if (!mapReady || !map) return;
+    // Required source credits live in the standard map attribution, not a separate panel.
+    const credits = 'Previsioni: fonte <a href="https://dati.agenziaitaliameteo.it/dataset/previsioni-meteorologiche-modello-icon-2i" target="_blank" rel="noreferrer">Agenzia nazionale per la meteorologia e climatologia ItaliaMeteo</a>, collaborazione Arpae (CC BY); fonte <a href="https://opendata.dwd.de/weather/nwp/icon-eu/grib/" target="_blank" rel="noreferrer">Deutscher Wetterdienst (DWD)</a>; elaborazione FunghiTracker';
+    const attribution = new maplibregl.AttributionControl({ compact: true, customAttribution: forecast ? credits : undefined });
+    map.addControl(attribution);
+    const details = map.getContainer().querySelector<HTMLDetailsElement>('.maplibregl-ctrl-attrib');
+    if (details?.open) details.querySelector<HTMLElement>('summary')?.click();
+    return () => { map.removeControl(attribution); };
+  }, [mapReady, forecast]);
 
   React.useEffect(() => {
     const mobileViewport = window.matchMedia('(max-width: 640px)');
@@ -314,7 +314,7 @@ function App() {
       zoom: 9,
       minZoom: 6,
       maxZoom: BASE_MAP_MAX_ZOOM,
-      attributionControl: { compact: true },
+      attributionControl: false,
     });
     // Keep wheel behavior conservative, while making precision-trackpad zoom
     // feel closer to the map interaction users expect on desktop.
@@ -557,25 +557,16 @@ function App() {
     if (west === east && south === north) map.easeTo({ center: [west, south], zoom: Math.max(map.getZoom(), 14), duration: 700 });
     else map.fitBounds([[west, south], [east, north]], { padding: 70, maxZoom: 15, duration: 700 });
   }, []);
-  const selectDate = (date: string) => {
-    setSelectedDate(date);
-    const nextVersion = versionsForDate(tileSets, date)[0] ?? DEFAULT_TILE_SET.version;
-    setSelectedVersion(nextVersion);
-    setCalendarMonth(parseTileDate(date) ?? calendarMonth);
-  };
-
   const selectTileSet = (tileSet: TileSet) => {
+    setIndexMode('official');
     setSelectedDate(tileSet.date);
     setSelectedVersion(tileSet.version);
     setCalendarMonth(parseTileDate(tileSet.date) ?? calendarMonth);
   };
 
   const moveDataset = (direction: -1 | 1) => {
-    if (tileSets.length === 0) return;
-    const currentIndex = selectedTileIndex >= 0 ? selectedTileIndex : 0;
-    const nextIndex = currentIndex + direction;
-    if (nextIndex < 0 || nextIndex >= tileSets.length) return;
-    selectTileSet(tileSets[nextIndex]);
+    const next = indexDates[displayedDateIndex + direction];
+    if (next) selectCalendarDay(next.date);
   };
 
   const moveCalendarMonth = (direction: -1 | 1) => {
@@ -583,9 +574,15 @@ function App() {
   };
 
   const selectCalendarDay = (key: string) => {
-    const tileSet = tileSets.find((candidate) => normalizeDateKey(candidate.date) === key);
-    if (!tileSet) return;
-    selectTileSet(tileSet);
+    const day = indexDates.find(candidate => candidate.date === key);
+    if (!day) return;
+    if (day.tileSet) selectTileSet(day.tileSet);
+    else {
+      setIndexMode('forecast');
+      setForecastDate(key);
+      setActiveLayer('porcini');
+      setCalendarMonth(parseTileDate(key) ?? calendarMonth);
+    }
     setCalendarOpen(false);
   };
 
@@ -771,7 +768,7 @@ function App() {
         <span>Legenda</span>
       </button>
 
-      {showingForecast && activeLayer !== 'off' && <div className="forecast-map-label" role="status"><strong>Previsione porcini</strong><span>{forecast ? formatShortDate(selectedForecastDate) : 'Non disponibile'}</span></div>}
+      {showingForecast && activeLayer !== 'off' && <div className="forecast-map-label" role="status"><strong>Previsione porcini</strong><span>{selectedForecastDate ? formatShortDate(selectedForecastDate) : 'Non disponibile'}</span></div>}
 
       <aside
         id="index-legend-panel"
@@ -802,16 +799,16 @@ function App() {
 
       <section
         id="index-control-panel"
-        className={`control-panel${panelOpen ? '' : ' collapsed'}`}
+        className={`control-panel${panelOpen ? '' : ' collapsed'}${calendarOpen ? ' calendar-open' : ''}`}
         aria-label="Controlli indice funghi"
         aria-hidden={!panelOpen}
       >
         <header className="panel-header">
           <div>
-            <p className="eyebrow">Indice sulla mappa</p>
+            <p className="eyebrow">Indice funghi</p>
           </div>
           <div className="panel-header-actions">
-            <button className="icon-button" type="button" onClick={() => { void loadTileSets(); if (forecastAllowed) refreshForecast(); }} title="Aggiorna tileset">
+            <button className="icon-button" type="button" onClick={() => { void loadTileSets(); if (forecastAllowed) refreshForecast(); }} title="Aggiorna indice">
               <RefreshCw size={18} aria-hidden="true" />
             </button>
             <button className="icon-button mobile-index-close" type="button" onClick={() => setPanelOpen(false)} title="Nascondi pannello indice" aria-label="Nascondi pannello indice">
@@ -820,15 +817,10 @@ function App() {
           </div>
         </header>
 
-        {forecastAllowed && <div className="segmented index-mode-switch" aria-label="Tipo di indice">
-          <button type="button" className={indexMode === 'official' ? 'active' : ''} aria-pressed={indexMode === 'official'} onClick={() => setIndexMode('official')}>Ufficiale</button>
-          <button type="button" className={showingForecast ? 'active forecast' : ''} aria-pressed={showingForecast} onClick={() => { setIndexMode('forecast'); setActiveLayer('porcini'); setCalendarOpen(false); }}>Previsione</button>
-        </div>}
-
         <div className="field-group">
           <span className="label-row">
             <Layers size={15} aria-hidden="true" />
-            Specie mostrata
+            Specie
           </span>
           <div className="segmented three">
             <button type="button" className={activeLayer === 'off' ? 'active' : ''} onClick={() => setActiveLayer('off')}>
@@ -844,71 +836,49 @@ function App() {
             <button
               type="button"
               className={activeLayer === 'finferli' ? 'active finferli' : ''}
-              disabled={showingForecast}
-              title={showingForecast ? 'Previsione disponibile solo per porcini' : undefined}
-              onClick={() => setActiveLayer('finferli')}
+              onClick={() => { setIndexMode('official'); setActiveLayer('finferli'); }}
             >
               Finferli
             </button>
           </div>
         </div>
 
-        {showingForecast ? <div className="dataset-picker">
-          <span className="label-row"><CalendarDays size={15} aria-hidden="true" /> Data prevista · porcini</span>
-          {forecast ? <>
-            <div className="forecast-dates" aria-label="Date previsionali">{forecast.manifest.dates.map(date => <button type="button" key={date} aria-pressed={date === selectedForecastDate} className={date === selectedForecastDate ? 'active' : ''} onClick={() => setForecastDate(date)}>{formatShortDate(date)}</button>)}</div>
-            <ForecastInfo forecast={forecast} />
-          </> : <div className="forecast-state" role="status"><span>{forecastState.status === 'loading' ? 'Verifica previsione…' : forecastState.message ?? 'Previsione non disponibile.'}</span>{forecastState.status !== 'loading' && <button type="button" onClick={refreshForecast}>Riprova</button>}</div>}
-        </div> : <>
         <div className="dataset-picker">
           <span className="label-row">
             <CalendarDays size={15} aria-hidden="true" />
-            Data indice
+            Data
           </span>
           <div className="dataset-stepper">
             <button
               className="icon-button"
               type="button"
-              onClick={() => moveDataset(1)}
-              disabled={tileSets.length === 0 || selectedTileIndex === tileSets.length - 1}
+              onClick={() => moveDataset(-1)}
+              disabled={displayedDateIndex <= 0}
               title="Data precedente"
             >
               <ChevronLeft size={18} aria-hidden="true" />
             </button>
             <button
-              className="date-button"
+              className={`date-button${showingForecast ? ' predicted' : ''}`}
               type="button"
-              onClick={() => setCalendarOpen((open) => !open)}
-              disabled={availableDates.length === 0}
+              onClick={() => { if (!calendarOpen) setCalendarMonth(parseTileDate(displayedDate) ?? calendarMonth); setCalendarOpen((open) => !open); }}
+              disabled={indexDates.length === 0}
+              aria-label={`Apri calendario indice: ${formatLongDate(displayedDate)}`}
+              aria-expanded={calendarOpen}
             >
-              <strong>{selectedDate.replace(/_/g, '-')}</strong>
-              <span>v{selectedVersion}</span>
+              <strong>{formatShortDate(displayedDate)} {displayedDate.slice(0, 4)}</strong>
+              <span>{showingForecast ? 'Previsione' : 'Indice'}</span>
             </button>
             <button
               className="icon-button"
               type="button"
-              onClick={() => moveDataset(-1)}
-              disabled={tileSets.length === 0 || selectedTileIndex <= 0}
+              onClick={() => moveDataset(1)}
+              disabled={displayedDateIndex < 0 || displayedDateIndex >= indexDates.length - 1}
               title="Data successiva"
             >
               <ChevronRight size={18} aria-hidden="true" />
             </button>
           </div>
-
-          {availableVersions.length > 1 && (
-            <div className="version-row" aria-label="Versioni disponibili per la data selezionata">
-              {availableVersions.map((version) => (
-                <button
-                  key={version}
-                  type="button"
-                  className={selectedVersion === version ? 'active' : ''}
-                  onClick={() => setSelectedVersion(version)}
-                >
-                  v{version}
-                </button>
-              ))}
-            </div>
-          )}
 
           {calendarOpen && (
             <div className="calendar-popover">
@@ -929,8 +899,10 @@ function App() {
               <div className="calendar-grid">
                 {calendarDays.map((day) => {
                   const available = availableDateKeys.has(day.key);
+                  const predicted = forecastDateKeys.has(day.key);
                   const restricted = restrictedDateKeys.has(day.key);
-                  const selected = normalizeDateKey(selectedDate) === day.key;
+                  const selected = displayedDate === day.key;
+                  const status = available ? 'Indice disponibile' : predicted ? 'Previsione' : restricted ? 'Disponibile con accesso completo' : 'Dati assenti';
                   return (
                     <button
                       key={day.key}
@@ -938,44 +910,45 @@ function App() {
                       className={[
                         'calendar-day',
                         day.inCurrentMonth ? '' : 'muted',
-                        available ? 'available' : restricted ? 'restricted' : 'unavailable',
+                        available ? 'available' : predicted ? 'predicted' : restricted ? 'restricted' : 'unavailable',
                         selected ? 'selected' : '',
                       ]
                         .filter(Boolean)
                         .join(' ')}
                       onClick={() => {
-                        if (available) selectCalendarDay(day.key);
+                        if (available || predicted) selectCalendarDay(day.key);
                         else if (restricted) setAccessNoticeOpen(true);
                       }}
-                      disabled={!available && !restricted}
-                      title={available ? 'Indice disponibile' : restricted ? 'Disponibile con accesso completo' : 'Indice non disponibile'}
+                      disabled={!available && !predicted && !restricted}
+                      title={status}
+                      aria-label={`${formatLongDate(day.key)}: ${status}`}
+                      aria-pressed={selected}
                     >
                       {day.date.getDate()}
                     </button>
                   );
                 })}
               </div>
+              <div className="calendar-legend" aria-label="Legenda calendario">
+                <span data-kind="index">Indice</span>{forecastDateKeys.size > 0 && <span data-kind="forecast">Previsione</span>}<span data-kind="missing">Assente</span>
+                {restrictedDateKeys.size > 0 && <span data-kind="restricted">Accesso richiesto</span>}
+              </div>
             </div>
           )}
         </div>
-
-        <div className="status-strip" data-tone={tilesError ? 'error' : tilesLoading ? 'loading' : 'ready'}>
-          {tilesLoading
-            ? 'Caricamento archivio date'
-            : tilesError
-              ? 'Errore lettura archivio date'
-              : `${availableDates.length} date in archivio`}
-        </div>
+        {showingForecast && forecast && <ForecastInfo forecast={forecast} />}
+        {showingForecast && forecast && !selectedForecastDate && <p className="forecast-state" role="status">Previsione non disponibile per questa data. Scegli un’altra data dal calendario.</p>}
+        {(tilesLoading || tilesError) && <div className="status-strip" data-tone={tilesError ? 'error' : 'loading'}>{tilesLoading ? 'Caricamento date…' : 'Date non disponibili'}</div>}
+        {forecastAllowed && !forecast && forecastState.status !== 'idle' && <div className="forecast-state" role="status"><span>{forecastState.status === 'loading' ? 'Caricamento previsione…' : 'Previsione non disponibile.'}</span>{forecastState.status === 'error' && <button type="button" onClick={refreshForecast}>Riprova</button>}</div>}
         {!fullIndexAccess && !tilesLoading && !tilesError && (
-          <p className="index-access-note">Indice pubblico disponibile da D-28 a D-7.</p>
+          <p className="index-access-note">Senza accesso completo: indice da 28 a 7 giorni fa.</p>
         )}
         {tilesError && <p className="error-text">{tilesError}</p>}
-        </>}
 
-        <div className="field-group">
+        {!calendarOpen && <div className="field-group">
           <span className="label-row">
             <Crosshair size={15} aria-hidden="true" />
-            Opacità layer
+            Visibilità indice
           </span>
           <div className="segmented four">
             {OPACITY_STEPS.map((step) => (
@@ -989,7 +962,7 @@ function App() {
               </button>
             ))}
           </div>
-        </div>
+        </div>}
 
       </section>
       {detailsPoint && (
@@ -999,6 +972,7 @@ function App() {
         <IndexAnalysisDrawer
           point={analysisPoint}
           initialSpecies={activeLayer === 'finferli' ? 'finferli' : 'porcini'}
+          initialDate={displayedDate}
           forecastState={forecastAllowed ? forecastState : undefined}
           onRetryForecast={refreshForecast}
           onClose={() => { setAnalysisPoint(null); setSelectedMapPoint(null); }}

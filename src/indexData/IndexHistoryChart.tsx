@@ -24,7 +24,6 @@ const COLORS = {
   porcini: '#d69b52',
   forecast: '#86d1ec',
   finferli: '#55bfc2',
-  current: '#edf4e5',
   selection: 'rgba(237, 244, 229, .48)',
   grid: 'rgba(204, 221, 196, .13)',
 };
@@ -79,6 +78,7 @@ export function IndexHistoryChart(props: {
   forecastPointState?: ResourceState<ForecastPoint>;
   onRetryForecast?: () => void;
   currentPoint?: IndexPointData | null;
+  initialDate?: string;
 }) {
   const { state, onRetry } = props;
   const [selectedIndex, setSelectedIndex] = React.useState(0);
@@ -93,8 +93,9 @@ export function IndexHistoryChart(props: {
   const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Rome' }).format(new Date());
 
   React.useEffect(() => {
-    setSelectedIndex(boundary ? Math.max(0, days.findIndex(day => day.date === boundary)) : 0);
-  }, [data?.version, data?.row, data?.col, forecastPoint?.version, forecastPoint?.row, forecastPoint?.col, props.currentPoint?.indexDate, props.currentPoint?.row, props.currentPoint?.col]);
+    const initial = days.findIndex(day => day.date === props.initialDate);
+    setSelectedIndex(initial >= 0 ? initial : boundary ? Math.max(0, days.findIndex(day => day.date === boundary)) : 0);
+  }, [data?.version, data?.row, data?.col, forecastPoint?.version, forecastPoint?.row, forecastPoint?.col, props.currentPoint?.indexDate, props.currentPoint?.row, props.currentPoint?.col, props.initialDate]);
 
   const selectFromClientX = (clientX: number) => {
     const bounds = frameRef.current?.getBoundingClientRect();
@@ -119,13 +120,12 @@ export function IndexHistoryChart(props: {
     <section className="index-history-section" aria-labelledby="index-history-title">
       <div className="index-history-heading">
         <div>
-          <h2 id="index-history-title">Andamento recente</h2>
-          <span>{predictedDays.length ? 'Storico ufficiale e previsione · score 0–100' : 'Storico ufficiale · score 0–100'}</span>
+          <h2 id="index-history-title">Andamento indice</h2>
+          <span>Indice da 0 a 100{predictedDays.length ? ' · tratteggio: previsione' : ''}</span>
         </div>
         <div className="index-history-legend" aria-label="Legenda">
           <span data-species="porcini">Porcini</span>
           <span data-species="finferli">Finferli</span>
-          {predictedDays.length > 0 && <span data-species="forecast">Porcini previsti</span>}
         </div>
       </div>
 
@@ -155,7 +155,7 @@ export function IndexHistoryChart(props: {
             className="index-history-chart"
             tabIndex={0}
             role="group"
-            aria-label={`${predictedDays.length ? 'Andamento indice ufficiale e previsto' : 'Storico indice'}. Usa freccia sinistra e destra per cambiare giorno.`}
+            aria-label="Andamento indice. Usa freccia sinistra e destra per cambiare giorno."
             onKeyDown={onKeyDown}
             onTouchStart={(event) => selectFromClientX(event.touches[0].clientX)}
             onTouchMove={(event) => selectFromClientX(event.touches[0].clientX)}
@@ -171,12 +171,12 @@ export function IndexHistoryChart(props: {
                 <CartesianGrid stroke={COLORS.grid} vertical={false} />
                 <XAxis
                   dataKey="date"
-                  ticks={days.filter((_, index) => index % 5 === 0 || index === days.length - 1).map((day) => day.date)}
+                  ticks={days.filter((day, index) => index % 5 === 0 || day.date === today || index === days.length - 1).map((day) => day.date)}
                   tickFormatter={formatShortDate}
                   axisLine={false}
                   tickLine={false}
                   minTickGap={14}
-                  tick={{ fill: '#82917d', fontSize: 9 }}
+                  tick={({ x, y, payload }) => <text x={x} y={Number(y) + 11} textAnchor="middle" fill={payload.value === today ? '#edf4e5' : '#82917d'} fontSize={9} fontWeight={payload.value === today ? 700 : 400}>{formatShortDate(payload.value)}</text>}
                 />
                 <YAxis
                   width={38}
@@ -186,26 +186,17 @@ export function IndexHistoryChart(props: {
                   tickLine={false}
                   tick={{ fill: '#82917d', fontSize: 9 }}
                 />
-                {predictedDays.length > 0 && <ReferenceArea x1={boundary ?? predictedDays[0].date} x2={predictedDays.at(-1)?.date} fill={COLORS.forecast} fillOpacity={.09} label={{ value: 'Previsto', position: 'insideTopRight', fill: '#a8d7e5', fontSize: 9 }} />}
-                {boundary && <ReferenceLine
-                  x={boundary}
-                  stroke={COLORS.current}
-                  strokeWidth={1.5}
-                  label={({ viewBox }) => viewBox && 'x' in viewBox && 'y' in viewBox ? <text x={Number(viewBox.x) - 6} y={Number(viewBox.y) + 12} textAnchor="end" fill="#b9c7b4" fontSize={9}>{predictedDays.length ? 'Ufficiale' : 'Ultimo indice'}</text> : null}
-                  ifOverflow="extendDomain"
-                />}
-                {today !== boundary && days.some(day => day.date === today) && <ReferenceLine x={today} stroke={COLORS.selection} strokeDasharray="2 3" label={{ value: 'oggi', position: 'insideBottomRight', fill: '#b9c7b4', fontSize: 9 }} />}
-                {selectedDay?.date !== boundary && (
+                {predictedDays.length > 0 && <ReferenceArea x1={boundary ?? predictedDays[0].date} x2={predictedDays.at(-1)?.date} fill={COLORS.forecast} fillOpacity={.07} label={{ value: 'Previsione', position: 'insideTopRight', fill: '#a8d7e5', fontSize: 9 }} />}
+                {selectedDay && (
                   <ReferenceLine
                     x={selectedDay?.date}
                     stroke={COLORS.selection}
-                    strokeDasharray="3 3"
                     ifOverflow="extendDomain"
                   />
                 )}
                 <Tooltip
                   content={<HistoryTooltip />}
-                  cursor={{ stroke: COLORS.selection, strokeWidth: 1 }}
+                  cursor={false}
                   isAnimationActive={false}
                 />
                 <Line
@@ -218,7 +209,7 @@ export function IndexHistoryChart(props: {
                   connectNulls={false}
                   isAnimationActive={false}
                 />
-                {predictedDays.length > 0 && <Line dataKey="porciniForecast" name="Porcini previsti" stroke={COLORS.forecast} strokeWidth={2} strokeDasharray="5 4" dot={{ r: 2 }} activeDot={{ r: 3.5 }} connectNulls={false} isAnimationActive={false} />}
+                {predictedDays.length > 0 && <Line dataKey="porciniForecast" name="Porcini previsti" stroke={COLORS.porcini} strokeWidth={2} strokeDasharray="5 4" dot={{ r: 2 }} activeDot={{ r: 3.5 }} connectNulls={false} isAnimationActive={false} />}
                 <Line
                   dataKey="finferliScore"
                   name="Finferli"
@@ -233,7 +224,7 @@ export function IndexHistoryChart(props: {
             </ResponsiveContainer>
           </div>
           <p className="index-history-readout" aria-live="polite">
-            <strong>{selectedDay ? formatLongDate(selectedDay.date) : ''}{selectedDay?.predicted ? ' · previsto' : ' · ufficiale'}</strong>
+            <strong>{selectedDay ? formatLongDate(selectedDay.date) : ''}{selectedDay?.predicted ? ' · previsione' : ''}</strong>
             <span>{selectedDay?.predicted ? 'Porcini previsti' : 'Porcini'} {scoreLabel(selectedDay?.predicted ? selectedDay.porciniForecast : selectedDay?.porciniScore ?? null)}</span>
             {!selectedDay?.predicted && <span>Finferli{selectedDay && data && selectedDay.date > data.days.at(-1)!.date ? ' storico' : ''} {scoreLabel(selectedDay?.finferliScore ?? null)}</span>}
           </p>

@@ -88,7 +88,7 @@ async function setup(page: Page, access: Access = 'active', forecastStatus: 'rea
     localStorage.setItem(`sb-${ref}-auth-token`, JSON.stringify({ user, access_token: `eyJhbGciOiJIUzI1NiJ9.${payload}.fixture`, refresh_token: 'fixture', expires_at: exp, expires_in: 3600, token_type: 'bearer' }));
   });
   await page.goto('/mappa/');
-  if (access === 'active') await expect(page.locator('.index-mode-switch')).toBeAttached();
+  if (access === 'active') await expect(page.locator('.date-button strong')).toHaveText('06 ott 2026');
   else await page.getByRole('button', { name: 'Chiudi avviso accesso' }).click();
   // Capture the actual instance through the marker API, not a production test hook.
   await page.evaluate(async (url) => {
@@ -127,26 +127,38 @@ for (const mobile of [false, true]) test(`forecast map and analysis ${mobile ? '
   });
   await page.locator('.coordinate-popup-card').getByTitle('Chiudi', { exact: true }).click();
   if (mobile) await page.getByRole('button', { name: 'Indice', exact: true }).click();
-  await page.getByRole('button', { name: 'Previsione', exact: true }).click();
-  await expect(page.locator('.forecast-dates button')).toHaveCount(5);
+  await page.getByRole('button', { name: /Apri calendario indice/ }).click();
+  await expect(page.locator('.calendar-day.predicted')).toHaveCount(5);
+  await expect(page.locator('.calendar-day.available')).toHaveCount(1);
+  await expect(page.locator('.calendar-day.unavailable')).not.toHaveCount(0);
+  await page.screenshot({ path: `artifacts/index-calendar-${mobile ? 'mobile' : 'desktop'}.png` });
+  await page.getByRole('button', { name: '11 ottobre 2026: Previsione', exact: true }).click();
   await expect(page.locator('.forecast-map-label')).toContainText('Previsione porcini');
-  await expect(page.getByRole('button', { name: 'Finferli', exact: true })).toBeDisabled();
-  await page.locator('.forecast-dates button').last().click();
+  await expect(page.getByRole('button', { name: 'Finferli', exact: true })).toBeEnabled();
   await expect.poll(() => requests.some(path => path.includes('/forecast-tiles/') && path.includes('/2026-10-11/'))).toBe(true);
   expect(await page.evaluate(() => {
     const layers = (window as unknown as { forecastMap: import('maplibre-gl').Map }).forecastMap.getStyle().layers!;
     return layers.findIndex(layer => layer.id === 'funghi-index-layer') < layers.findIndex(layer => layer.id === 'cloud-gpx-excluded');
   })).toBe(true);
   await page.screenshot({ path: `artifacts/forecast-map-${mobile ? 'mobile' : 'desktop'}.png` });
-  await page.getByText('Emissione e fonti', { exact: true }).click();
-  await expect(page.getByText('Elaborazione FunghiTracker. Score del modello, non probabilità di ritrovamento.', { exact: true })).toBeVisible();
+  await expect(page.locator('.forecast-info')).toContainText('Emissione previsione:');
+  await expect(page.getByText('Emissione e fonti', { exact: true })).toHaveCount(0);
+  await expect(page.locator('.maplibregl-ctrl-attrib-inner')).toContainText('ItaliaMeteo');
   if (mobile) await page.getByRole('button', { name: 'Nascondi pannello indice' }).click();
   await selectPoint(page, mobile);
   await page.locator('.coordinate-popup-card').getByRole('button', { name: 'Analisi indice' }).click();
   const drawer = page.getByRole('dialog', { name: 'Analisi indice' });
   await expect(drawer.locator('.recharts-line-curve')).toHaveCount(3);
-  await expect(drawer.getByText('Previsto', { exact: true })).toBeVisible();
+  await expect(drawer.getByText('Previsione', { exact: true })).toBeVisible();
+  const strokes = await drawer.locator('.recharts-line-curve').evaluateAll(lines => lines.map(line => ({ color: line.getAttribute('stroke'), dashed: line.getAttribute('stroke-dasharray') })));
+  const prediction = strokes.find(line => line.dashed === '5 4');
+  expect(prediction?.color).toBe('#d69b52');
+  expect(strokes.filter(line => line.color === prediction?.color)).toHaveLength(2);
+  await expect(drawer.locator('.recharts-reference-line-line[stroke-dasharray]')).toHaveCount(0);
+  await expect(drawer.getByText(/ufficiale/i)).toHaveCount(0);
   await expect(drawer.locator('.index-species-switch')).toBeVisible();
+  await expect(drawer.locator('.index-history-readout')).toContainText('11 ottobre 2026 · previsione');
+  await expect(drawer.locator('.index-current-heading')).toContainText('6 ottobre 2026');
   await page.screenshot({ path: `artifacts/forecast-analysis-${mobile ? 'mobile' : 'desktop'}.png` });
   await drawer.locator('.index-history-chart').focus(); await drawer.locator('.index-history-chart').press('End');
   await expect(drawer.locator('.index-history-readout')).toContainText('Porcini previsti 59,0/100');
@@ -156,40 +168,98 @@ for (const mobile of [false, true]) test(`forecast map and analysis ${mobile ? '
   await drawer.getByRole('button', { name: 'Chiudi analisi indice' }).click();
   await expect(page.locator('[data-forecast-map="original"]')).toHaveCount(1);
   if (mobile) await page.getByRole('button', { name: 'Indice', exact: true }).click();
-  await page.getByRole('button', { name: 'Ufficiale', exact: true }).click();
+  await page.getByRole('button', { name: 'Finferli', exact: true }).click();
   await expect(page.locator('.forecast-map-label')).toHaveCount(0);
-  await expect(page.locator('.date-button strong')).toHaveText('2026-10-06');
+  await expect(page.locator('.date-button strong')).toHaveText('06 ott 2026');
   expect(await mapSnapshot(page)).toEqual(camera);
+});
+
+test('restricted calendar dates remain distinct from absent dates and open access help', async ({ page }) => {
+  await setup(page, 'guest');
+  await page.getByRole('button', { name: /Apri calendario indice/ }).click();
+  await page.getByTitle('Mese successivo', { exact: true }).click();
+  await expect(page.getByRole('button', { name: '6 ottobre 2026: Disponibile con accesso completo', exact: true })).toHaveClass(/restricted/);
+  await expect(page.getByRole('button', { name: '7 ottobre 2026: Dati assenti', exact: true })).toBeDisabled();
+  await page.getByRole('button', { name: '6 ottobre 2026: Disponibile con accesso completo', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Chiudi avviso accesso' })).toBeVisible();
+});
+
+for (const width of [320, 820]) test(`index calendar fits a ${width}px viewport`, async ({ page }) => {
+  await page.setViewportSize({ width, height: width === 320 ? 700 : 760 });
+  await setup(page);
+  if (width === 320) await page.getByRole('button', { name: 'Indice', exact: true }).click();
+  await page.getByRole('button', { name: /Apri calendario indice/ }).click();
+  await expect(page.locator('.calendar-day.predicted')).toHaveCount(5);
+  const layout = await page.locator('#index-control-panel').evaluate(el => {
+    const box = el.getBoundingClientRect();
+    const legend = el.querySelector('.calendar-legend')!.getBoundingClientRect();
+    return { fitsWidth: el.scrollWidth <= el.clientWidth, fitsHeight: el.scrollHeight <= el.clientHeight + 1, legendVisible: legend.bottom <= box.bottom, top: box.top };
+  });
+  expect(layout).toMatchObject({ fitsWidth: true, fitsHeight: true, legendVisible: true });
+  expect(layout.top).toBeGreaterThan(0);
+  await page.screenshot({ path: `artifacts/index-calendar-${width}.png` });
 });
 
 for (const access of ['guest', 'restricted', 'deletion_pending', 'unknown'] as const) test(`forecast hidden without verified active access: ${access}`, async ({ page }) => {
   const { requests } = await setup(page, access);
-  await expect(page.getByRole('button', { name: 'Previsione', exact: true })).toHaveCount(0);
+  await page.getByRole('button', { name: /Apri calendario indice/ }).click();
+  await expect(page.locator('.calendar-day.predicted')).toHaveCount(0);
   expect(requests.some(path => /current_forecast|forecast-data|forecast-tiles/.test(path))).toBe(false);
 });
 
 for (const status of ['missing', 'expired', 'error'] as const) test(`forecast unavailable does not render old tiles: ${status}`, async ({ page }) => {
   const { requests } = await setup(page, 'active', status);
-  await page.getByRole('button', { name: 'Previsione', exact: true }).click();
   await expect(page.locator('.forecast-state')).toBeVisible();
   await expect(page.locator('.forecast-state')).not.toContainText('Verifica');
-  await expect(page.locator('.forecast-dates')).toHaveCount(0);
+  await page.getByRole('button', { name: /Apri calendario indice/ }).click();
+  await expect(page.locator('.calendar-day.predicted')).toHaveCount(0);
   expect(requests.some(path => /forecast-tiles|forecast-data/.test(path))).toBe(false);
 });
 
 test('expiry and logout remove forecast tiles and series immediately', async ({ page }) => {
   const { fixture } = await setup(page);
-  await page.getByRole('button', { name: 'Previsione', exact: true }).click();
-  await expect(page.locator('.forecast-dates button')).toHaveCount(5);
+  await page.getByRole('button', { name: /Apri calendario indice/ }).click();
+  await expect(page.locator('.calendar-day.predicted')).toHaveCount(5);
+  await page.getByRole('button', { name: '11 ottobre 2026: Previsione', exact: true }).click();
   await selectPoint(page, false);
   await page.locator('.coordinate-popup-card').getByRole('button', { name: 'Analisi indice' }).click();
   await expect(page.locator('.recharts-line-curve')).toHaveCount(3);
   await page.clock.fastForward(Date.parse(fixture.pointer.valid_until) - now.getTime() + 1);
-  await expect(page.locator('.forecast-dates')).toHaveCount(0);
+  await expect(page.locator('.forecast-map-label')).toContainText('Non disponibile');
   await expect(page.locator('.recharts-line-curve')).toHaveCount(2);
   await page.evaluate(async () => { const url = '/src/account/client.ts'; const { getAccountSupabaseClient } = await import(url); await getAccountSupabaseClient().auth.signOut({ scope: 'local' }); });
-  await expect(page.getByRole('button', { name: 'Previsione', exact: true })).toHaveCount(0);
+  await expect(page.locator('.forecast-map-label')).toHaveCount(0);
   await expect(page.getByRole('dialog', { name: 'Analisi indice' })).toHaveCount(0);
+});
+
+test('a shorter new forecast does not substitute another day for the selected date', async ({ page }) => {
+  await setup(page);
+  await page.getByRole('button', { name: /Apri calendario indice/ }).click();
+  await expect(page.locator('.calendar-day.predicted')).toHaveCount(5);
+  await page.getByRole('button', { name: '11 ottobre 2026: Previsione', exact: true }).click();
+  const next = forecastFixture();
+  next.pointer.version = next.manifest.version = '20261008T090000Z';
+  next.pointer.issued_at = next.manifest.issued_at = '2026-10-08T09:00:00Z';
+  next.pointer.valid_until = next.manifest.valid_until = '2026-10-09T22:00:00Z';
+  next.manifest.dates = ['2026-10-08', '2026-10-09'];
+  next.pointer.manifest_path = next.pointer.version + '/manifest.json';
+  next.manifest.tile_url_template = `forecast-tiles/${next.pointer.version}/{date}/porcini/{z}/{x}/{y}.png`;
+  const chunk = deflateSync(Buffer.alloc(50 * 50 * 2 * 4));
+  next.manifest.chunks = next.manifest.chunks.map(c => ({ ...c, path: c.path.replace('20261007T152901Z', next.pointer.version), bytes: chunk.length, sha256: hash(chunk) }));
+  next.manifest.quality = next.manifest.quality.filter(q => next.manifest.dates.includes(q.date));
+  const manifest = JSON.stringify(next.manifest);
+  next.pointer.manifest_sha256 = hash(manifest);
+  await page.route('**/rest/v1/rpc/current_forecast', route => route.fulfill({ contentType: 'application/json', body: JSON.stringify(next.pointer) }));
+  await page.route('**/forecast-data/**/manifest.json', route => route.fulfill({ contentType: 'application/json', body: manifest }));
+  await page.getByTitle('Aggiorna indice', { exact: true }).click();
+  await expect(page.locator('.forecast-info')).toContainText('08/10/2026');
+  await expect(page.locator('.date-button strong')).toHaveText('11 ott 2026');
+  await expect(page.locator('.forecast-map-label')).toContainText('Non disponibile');
+  await expect(page.locator('.forecast-state')).toContainText('Scegli un’altra data');
+  await page.getByRole('button', { name: /Apri calendario indice/ }).click();
+  await expect(page.locator('.calendar-day.predicted')).toHaveCount(2);
+  await page.getByRole('button', { name: '9 ottobre 2026: Previsione', exact: true }).click();
+  await expect(page.locator('.forecast-map-label')).toContainText('09 ott');
 });
 
 for (const mobile of [false, true]) test(`published public forecast visual ${mobile ? 'mobile' : 'desktop'}`, async ({ page }) => {
@@ -204,15 +274,17 @@ for (const mobile of [false, true]) test(`published public forecast visual ${mob
   await selectPoint(page, mobile);
   await page.locator('.coordinate-popup-card').getByTitle('Chiudi', { exact: true }).click();
   if (mobile) await page.getByRole('button', { name: 'Indice', exact: true }).click();
-  await page.getByRole('button', { name: 'Previsione', exact: true }).click();
-  await expect(page.locator('.forecast-dates button')).toHaveCount(5);
+  await page.getByRole('button', { name: /Apri calendario indice/ }).click();
+  await expect(page.locator('.calendar-day.predicted').first()).toBeVisible();
+  await page.locator('.calendar-day.predicted').last().click();
+  await expect.poll(() => page.evaluate(() => (window as unknown as { forecastMap: import('maplibre-gl').Map }).forecastMap.isSourceLoaded('funghi-index-source'))).toBe(true);
   await page.screenshot({ path: `artifacts/forecast-published-map-${mobile ? 'mobile' : 'desktop'}.png` });
   if (mobile) await page.getByRole('button', { name: 'Nascondi pannello indice' }).click();
   await selectPoint(page, mobile);
   await page.locator('.coordinate-popup-card').getByRole('button', { name: 'Analisi indice' }).click();
   await expect(page.locator('.index-history-chart .recharts-line-curve')).toHaveCount(3);
   await expect(page.locator('.index-history-state')).toHaveCount(0);
-  await expect(page.locator('.index-history-readout')).toContainText('ufficiale');
+  await expect(page.locator('.index-history-readout')).not.toContainText('ufficiale');
   await expect(page.locator('.index-score-section')).toBeVisible();
   await page.screenshot({ path: `artifacts/forecast-published-analysis-${mobile ? 'mobile' : 'desktop'}.png` });
 });

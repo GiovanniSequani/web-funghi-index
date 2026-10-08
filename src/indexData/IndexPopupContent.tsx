@@ -76,7 +76,7 @@ export function IndexPopupContent(props: {
         {state.status === 'success' && indexDate && (
           <>
             <div className="coordinate-index-date">
-              <span>{props.fullIndexAccess ? 'Indice ufficiale' : 'Indice pubblico'}</span>
+              <span>Indice</span>
               <strong>{formatLongDate(indexDate)}</strong>
             </div>
             <div className="coordinate-index-scores">

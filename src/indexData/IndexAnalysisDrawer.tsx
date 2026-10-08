@@ -74,6 +74,7 @@ function FactorList(props: {
 export function IndexAnalysisDrawer(props: {
   point: MapPoint;
   initialSpecies: Species;
+  initialDate?: string;
   onClose: () => void;
   forecastState?: ResourceState<Forecast>;
   onRetryForecast?: () => void;
@@ -112,7 +113,6 @@ export function IndexAnalysisDrawer(props: {
     >
       <header className="point-details-header">
         <div>
-          <p>Lettura del modello</p>
           <h1 id="index-analysis-title">Analisi indice</h1>
         </div>
         <button
@@ -135,19 +135,11 @@ export function IndexAnalysisDrawer(props: {
             {point.latitude.toFixed(5)}, {point.longitude.toFixed(5)}
           </strong>
         </div>
-        <div>
-          <span>Data indice</span>
-          <strong>
-            {state.status === 'success' && state.data
-              ? formatLongDate(state.data.indexDate)
-              : 'Ultima disponibile'}
-          </strong>
-        </div>
-        <p>Valori della cella index-data più vicina · griglia circa 300 m</p>
+        <p>Dati del punto più vicino · risoluzione circa 300 m</p>
       </div>
 
       <div className="point-details-content">
-        <IndexHistoryChart state={historyState} onRetry={retryHistory} currentPoint={state.status === 'success' ? state.data : null} forecastState={props.forecastState} forecastPointState={forecastPointState} onRetryForecast={() => { if (forecast) retryForecastPoint(); else props.onRetryForecast?.(); }} />
+        <IndexHistoryChart state={historyState} onRetry={retryHistory} initialDate={props.initialDate} currentPoint={state.status === 'success' ? state.data : null} forecastState={props.forecastState} forecastPointState={forecastPointState} onRetryForecast={() => { if (forecast) retryForecastPoint(); else props.onRetryForecast?.(); }} />
         {(state.status === 'loading' || state.status === 'idle') && (
           <div className="details-resource-message" data-status="loading" role="status">
             <span className="details-spinner" aria-hidden="true" />
@@ -170,6 +162,7 @@ export function IndexAnalysisDrawer(props: {
 
         {state.status === 'success' && state.data && (
           <>
+            <h2 className="index-current-heading">Indice e fattori del {formatLongDate(state.data.indexDate)}</h2>
             <section className="index-score-section" aria-label="Punteggi indice">
               <div>
                 <span>Porcini</span>
@@ -202,10 +195,10 @@ export function IndexAnalysisDrawer(props: {
 
             {species === 'finferli' ? (
               <section className="index-finferli-notice">
-                <h2>Diagnostica non ancora disponibile</h2>
+                <h2>Analisi finferli non ancora disponibile</h2>
                 <p>
-                  Il punteggio finferli è disponibile per questa cella, ma il backend non
-                  pubblica ancora i fattori diagnostici necessari a spiegarlo.
+                  Il punteggio è disponibile. La spiegazione dei fattori favorevoli e
+                  sfavorevoli sarà aggiunta in seguito.
                 </p>
               </section>
             ) : (
@@ -222,9 +215,8 @@ export function IndexAnalysisDrawer(props: {
                   factors={analysis?.unfavorable ?? []}
                 />
                 <p className="index-analysis-disclaimer">
-                  La dinamica temporale, quando disponibile, descrive il profilo interno del
-                  modello: non è una previsione certa. La fase non viene dedotta dalle
-                  condizioni di sviluppo.
+                  I fattori descrivono le condizioni della data indicata, non i giorni previsti.
+                  La fase di sviluppo è un’indicazione del modello, non una certezza sulle nascite.
                 </p>
               </>
             )}
