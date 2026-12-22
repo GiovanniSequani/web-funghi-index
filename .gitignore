@@ -5,3 +5,8 @@ dist
 .DS_Store
 *.log
 *.tsbuildinfo
+AGENTS.md
+/.expo/
+/.playwright-cli/
+/artifacts/
+/example_tmp.png
